@@ -19,61 +19,9 @@
 @media (max-width: 1279px) { .frame { padding: 0 56px; } }
 @media (max-width: 767px)  { .frame { padding: 0 24px; } }
 
-/* ===== MASTHEAD ===== */
-.masthead {
-  padding: 32px 0 24px;
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  border-bottom: 1px solid var(--ink);
-}
-
-.mastheadLeft {
-  display: flex;
-  gap: 32px;
-  align-items: baseline;
-}
-
-.brand {
-  font-family: var(--serif);
-  font-weight: 400;
-  font-size: 18px;
-  letter-spacing: -0.01em;
-}
-
-.brand em {
-  font-style: italic;
-}
-
-.mastheadMeta {
-  font-family: var(--sans);
-  font-weight: 500;
-  font-size: 11px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--mute);
-}
-
-.mastheadNav {
-  display: flex;
-  gap: 24px;
-}
-
-.mastheadNav a {
-  font-family: var(--sans);
-  font-weight: 500;
-  font-size: 12px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.mastheadNav a:hover {
-  color: var(--cinnabar);
-}
-
 /* ===== COVER ===== */
 .cover {
-  padding: 120px 0 100px;
+  padding: 96px 0 100px;
 }
 
 .coverRow {

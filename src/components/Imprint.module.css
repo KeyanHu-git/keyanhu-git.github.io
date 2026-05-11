@@ -1,0 +1,116 @@
+.imprint {
+  position: relative;
+  z-index: 3;
+  background: var(--cinnabar);
+  color: var(--paper);
+  height: 80px;
+  display: flex;
+  align-items: stretch;
+  /* paper-grain tucked on top of the cinnabar — ties this band to the
+     Issue below so the colour reads as inked-on-paper rather than a CSS
+     accent bar */
+  background-image:
+    radial-gradient(rgba(255, 240, 220, 0.04) 1px, transparent 1px),
+    radial-gradient(rgba(0, 0, 0, 0.05) 1px, transparent 1px);
+  background-size: 3px 3px, 7px 7px;
+  background-position: 0 0, 1px 1px;
+  /* hair lines: deep cinnabar on top, lighter on bottom — gives the
+     band a sense of *thickness*, like an inked rule on a printer's mark */
+  box-shadow:
+    inset 0 1px 0 rgba(83, 22, 12, 0.65),
+    inset 0 -0.5px 0 rgba(255, 200, 180, 0.18);
+}
+
+.frame {
+  max-width: 1440px;
+  margin: 0 auto;
+  width: 100%;
+  padding: 0 96px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 32px;
+}
+
+@media (max-width: 1279px) { .frame { padding: 0 56px; } }
+@media (max-width: 767px) {
+  .imprint { height: 64px; }
+  .frame { padding: 0 24px; grid-template-columns: 1fr auto; }
+  .center { display: none; }
+}
+
+.brand {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 18px;
+  letter-spacing: -0.01em;
+  color: var(--paper);
+}
+
+.brand em {
+  font-style: italic;
+  font-weight: 400;
+}
+
+.center {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  justify-self: center;
+}
+
+.issue {
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(255, 240, 220, 0.85);
+}
+
+.dot {
+  font-family: var(--mono);
+  color: rgba(255, 240, 220, 0.45);
+}
+
+.season {
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(255, 240, 220, 0.85);
+}
+
+.nav {
+  display: flex;
+  gap: 24px;
+  justify-self: end;
+}
+
+.nav a {
+  font-family: var(--sans);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--paper);
+  position: relative;
+  padding: 4px 0;
+  transition: color 0.2s ease;
+}
+
+.nav a::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--paper);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nav a:hover::after { transform: scaleX(1); }

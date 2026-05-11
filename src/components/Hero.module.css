@@ -1,13 +1,17 @@
 .hero {
   position: relative;
-  height: 100vh;
-  min-height: 720px;
+  height: calc(100vh - 80px); /* room for the cinnabar Imprint below */
+  min-height: 660px;
   width: 100%;
   z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
   background: transparent;
+}
+
+@media (max-width: 767px) {
+  .hero { height: calc(100vh - 64px); }
 }
 
 .srOnly {

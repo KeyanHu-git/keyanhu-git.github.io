@@ -9,16 +9,3 @@
   position: relative;
   z-index: 2;
 }
-
-/* Dark hero → paper issue handoff. 120px of gradient bridges the two
-   visual languages without a hard cut. */
-.transition {
-  position: relative;
-  z-index: 2;
-  height: 160px;
-  background: linear-gradient(180deg,
-    #050514 0%,
-    #1a1410 38%,
-    #4a3a28 62%,
-    var(--paper) 100%);
-}

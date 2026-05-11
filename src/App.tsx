@@ -1,16 +1,18 @@
 import BackgroundScene from './components/BackgroundScene'
 import Hero from './components/Hero'
+import Imprint from './components/Imprint'
 import Issue from './components/Issue'
 import styles from './App.module.css'
 
 /**
  * Page composition:
- *   • Hero — dark, cinematic, particle sampler converging "Keyan Hu"
- *   • Issue — paper-coloured editorial spread (Magazine grid system)
+ *   • Hero      — dark, cinematic, particle sampler converging "Keyan Hu"
+ *   • Imprint   — cinnabar publisher's seal bridging the two colour systems
+ *   • Issue     — paper-coloured editorial spread
  *
- * The particle canvas is mounted globally but its visibility is driven
- * by scroll: it fades out as the user leaves the hero and the page
- * transitions visually from dark to paper.
+ * No fade gradient between hero and issue. The Imprint is the bridge —
+ * it reframes the dark→paper contrast as the cover band of a printed
+ * publication rather than a vestigial colour transition.
  */
 export default function App() {
   return (
@@ -18,7 +20,7 @@ export default function App() {
       <BackgroundScene />
       <main className={styles.main}>
         <Hero />
-        <div className={styles.transition} aria-hidden="true" />
+        <Imprint />
         <Issue />
       </main>
     </div>
