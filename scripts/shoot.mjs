@@ -31,34 +31,31 @@ await page.screenshot({ path: `${OUT}/01-hero.png`, fullPage: false })
 // Full page
 await page.screenshot({ path: `${OUT}/00-full.png`, fullPage: true })
 
-// Research / work
+// Cover (paper)
 await page.evaluate(() => {
-  document.getElementById('work')?.scrollIntoView({ behavior: 'instant', block: 'start' })
+  document.getElementById('cover')?.scrollIntoView({ behavior: 'instant', block: 'start' })
 })
 await new Promise((r) => setTimeout(r, 1500))
-await page.screenshot({ path: `${OUT}/02-research.png`, fullPage: false })
+await page.screenshot({ path: `${OUT}/02-cover.png`, fullPage: false })
 
-// further down research
+// Feature 01
+await page.evaluate(() => {
+  document.getElementById('f-01')?.scrollIntoView({ behavior: 'instant', block: 'start' })
+})
+await new Promise((r) => setTimeout(r, 1200))
+await page.screenshot({ path: `${OUT}/03-feature-01.png`, fullPage: false })
+
+// further down feature 01
 await page.evaluate(() => window.scrollBy({ top: 900, behavior: 'instant' }))
-await new Promise((r) => setTimeout(r, 1000))
-await page.screenshot({ path: `${OUT}/03-research-mid.png`, fullPage: false })
-
-// About
-await page.evaluate(() => {
-  document.getElementById('about')?.scrollIntoView({ behavior: 'instant', block: 'start' })
-})
-await new Promise((r) => setTimeout(r, 1500))
-await page.screenshot({ path: `${OUT}/04-about.png`, fullPage: false })
-
-// Hover-test the orb: click expanded state
-await page.evaluate(() => window.scrollTo(0, 0))
 await new Promise((r) => setTimeout(r, 800))
-const orbBtn = await page.$('[aria-label="expand AI companion"]')
-if (orbBtn) {
-  await orbBtn.click()
-  await new Promise((r) => setTimeout(r, 800))
-  await page.screenshot({ path: `${OUT}/05-orb-expanded.png`, fullPage: false })
-}
+await page.screenshot({ path: `${OUT}/04-feature-01-mid.png`, fullPage: false })
+
+// margin (about)
+await page.evaluate(() => {
+  document.getElementById('margin')?.scrollIntoView({ behavior: 'instant', block: 'start' })
+})
+await new Promise((r) => setTimeout(r, 1200))
+await page.screenshot({ path: `${OUT}/05-margin.png`, fullPage: false })
 
 await browser.close()
 console.log('shots written to', OUT)

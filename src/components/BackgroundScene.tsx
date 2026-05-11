@@ -5,11 +5,13 @@ import { pickActiveHeading } from '../lib/particleHeadings'
 import styles from './BackgroundScene.module.css'
 
 /**
- * Single fixed canvas. Particle engine only — no shader.
- * The dark backdrop is just CSS; the visual energy is the particle cloud.
+ * Fixed dark backdrop + particle canvas. Particles only render meaningfully
+ * during the hero — both the canvas and its dark backdrop fade out as the
+ * user scrolls into the paper-coloured Issue below.
  */
 export default function BackgroundScene() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!canvasRef.current) return
@@ -21,7 +23,7 @@ export default function BackgroundScene() {
     }
   }, [])
 
-  // scroll velocity → lateral particle wind
+  // scroll velocity for lateral wind
   useEffect(() => {
     let lastY = window.scrollY
     let lastT = performance.now()
@@ -31,12 +33,10 @@ export default function BackgroundScene() {
       const dy = window.scrollY - lastY
       lastT = now
       lastY = window.scrollY
-      const vel = (dy / dt) * 14   // px per frame at 60fps
+      const vel = (dy / dt) * 14
       useSceneStore.getState().handle?.setScrollVelocity(vel)
     }
     window.addEventListener('scroll', onScroll, { passive: true })
-
-    // decay scroll velocity when idle
     const idleId = setInterval(() => {
       useSceneStore.getState().handle?.setScrollVelocity(0)
     }, 200)
@@ -46,9 +46,24 @@ export default function BackgroundScene() {
     }
   }, [])
 
-  // active heading resolver: ticks every animation frame, pushes the
-  // dominant section's field onto the particle stage. This is the
-  // "scroll = distribution transfer" loop.
+  // scroll-driven backdrop + canvas fade — particles vanish once we leave the hero
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY
+      const h = window.innerHeight
+      // 1 over hero, 0 by 80% of the way through it
+      const vis = Math.max(0, Math.min(1, 1 - (y - h * 0.2) / (h * 0.6)))
+      useSceneStore.getState().handle?.setVisibility(vis)
+      if (wrapRef.current) {
+        wrapRef.current.style.opacity = String(vis)
+      }
+    }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  // active heading resolver
   useEffect(() => {
     let raf = 0
     const tick = () => {
@@ -78,9 +93,9 @@ export default function BackgroundScene() {
   }, [])
 
   return (
-    <>
-      <div className={styles.backdrop} aria-hidden="true" />
-      <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
-    </>
+    <div ref={wrapRef} className={styles.wrap} aria-hidden="true">
+      <div className={styles.backdrop} />
+      <canvas ref={canvasRef} className={styles.canvas} />
+    </div>
   )
 }

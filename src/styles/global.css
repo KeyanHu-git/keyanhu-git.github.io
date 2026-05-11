@@ -1,25 +1,34 @@
 :root {
-  /* surface */
+  /* ===== Hero (cinematic dark) ===== */
   --bg: #050514;
   --bg-elevated: #0a0c1a;
-  --bg-veil: rgba(5, 5, 20, 0.7);
-
-  /* foreground */
   --fg: #f0eee9;
   --fg-dim: #aaa7a0;
   --fg-faint: #5a5a5a;
   --fg-metadata: #888888;
-
-  /* accents */
-  --accent: #d97757;       /* warm rust — the Latent Orb */
-  --accent-soft: #a78bff;  /* dusty purple — latent direction */
+  --accent: #d97757;          /* warm rust — the Latent Orb */
+  --accent-soft: #a78bff;
   --hairline: rgba(240, 238, 233, 0.08);
   --hairline-strong: rgba(240, 238, 233, 0.18);
 
-  /* type */
-  --font-display: 'Fraunces', Georgia, serif;
-  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+  /* ===== Magazine (paper) ===== */
+  --paper: #f4efe6;
+  --paper-2: #eee7d8;
+  --ink: #1a1814;
+  --ink-2: #2a2620;
+  --mute: #7c766c;
+  --rule: #c8bfa8;
+  --cinnabar: #b0301c;
+
+  /* ===== Type ===== */
+  --serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* legacy aliases — still referenced by Hero subtitle / metadata */
+  --font-display: var(--serif);
+  --font-body: var(--sans);
+  --font-mono: var(--mono);
 }
 
 * {
@@ -28,20 +37,16 @@
   box-sizing: border-box;
 }
 
-html,
-body {
+html, body {
   background: var(--bg);
   color: var(--fg);
-  font-family: var(--font-body);
+  font-family: var(--sans);
   font-size: 16px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
-}
-
-@media (pointer: fine) {
-  html, body, a, button { cursor: none; }
+  text-rendering: geometricPrecision;
+  font-feature-settings: "ss01", "kern", "liga", "onum";
 }
 
 body {
@@ -51,7 +56,7 @@ body {
 a {
   color: inherit;
   text-decoration: none;
-  transition: color 220ms ease, opacity 220ms ease;
+  transition: color 220ms ease;
 }
 
 button {
@@ -62,17 +67,10 @@ button {
   color: inherit;
 }
 
-img {
-  display: block;
-  max-width: 100%;
-}
+img { display: block; max-width: 100%; }
 
-::selection {
-  background: var(--accent);
-  color: var(--bg);
-}
+::selection { background: var(--cinnabar); color: var(--paper); }
 
-/* visually-hidden util */
 .sr-only {
   position: absolute;
   width: 1px;

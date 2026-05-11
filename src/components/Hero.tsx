@@ -3,76 +3,81 @@ import { useParticleHeading } from '../lib/useParticleHeading'
 import styles from './Hero.module.css'
 
 const TOTAL_STEPS = 50
-const SUBTITLE = 'Notes on conditional diffusion, cross-modal generative\nmodels, and the work of boundaries.'
+const SUBTITLE =
+  'Notes on conditional diffusion, cross-modal generative models,\nand the quiet work of boundaries.'
 
-const CYCLE = {
-  SAMPLE_START: 0.4,
-  SAMPLE_END:   2.4,
-  REST_END:     7.0,
-  RELEASE_END:  9.5,
-  TOTAL:        13.0
+const TIMING = {
+  SAMPLE_START_MS: 400,
+  SAMPLE_END_MS:  2400,
+  /** After settling, bind stays high until the user scrolls away. No looping. */
 }
 
 /**
- * Hero — the RAF loop runs at 60Hz, but state changes ONCE per phase
- * transition. The live step counter is written directly to the DOM via
- * ref to avoid causing 60 React re-renders per second (the previous
- * version's biggest perf cost).
+ * Hero — single sampler pass:
+ *   t=0       black canvas
+ *   t=400ms   particles begin converging toward "Keyan Hu"
+ *   t=2400ms  bind=1, name resolved
+ *   t=2750ms  metadata mono line fades in
+ *   t=3100ms  subtitle typewriter starts
+ *   thereafter, bind stays at 1; particles hold the name with gentle drift.
+ *
+ * No re-sample loop. The wow is the door — once the user enters, the
+ * particle cloud holds the name as long as the hero is visible; it
+ * fades out smoothly as soon as the user scrolls toward the issue.
  */
 export default function Hero() {
   const heroRef = useRef<HTMLElement>(null)
   const nameAnchor = useRef<HTMLDivElement>(null)
   const stepLabelRef = useRef<HTMLParagraphElement>(null)
-  const subtitleRef = useRef<HTMLParagraphElement>(null)
+  const subtitleRef = useRef<HTMLSpanElement>(null)
   const caretRef = useRef<HTMLSpanElement>(null)
   const bindRef = useRef(0)
-  const phaseRef = useRef<'pre' | 'sampling' | 'settled'>('pre')
-
-  // we *only* re-render React for cross-component CSS class shifts
-  // (e.g. "metadata visible") — a handful per page lifetime, not per frame.
-  const [phaseState, setPhaseState] = useState<'pre' | 'sampling' | 'settled'>('pre')
-  const [subtitleStarted, setSubtitleStarted] = useState(false)
+  const [metadataVisible, setMetadataVisible] = useState(false)
+  const [subtitleVisible, setSubtitleVisible] = useState(false)
 
   useEffect(() => {
     let alive = true
     let raf = 0
-    let cycleAnchor = 0
     const t0 = performance.now()
+    let metadataKicked = false
+    let subtitleKicked = false
 
     const tick = () => {
       if (!alive) return
-      const tSec = (performance.now() - t0) / 1000
-      const ct = tSec - cycleAnchor
+      const t = performance.now() - t0
 
-      let bind = 0
-      let p: 'pre' | 'sampling' | 'settled' = 'pre'
-      if (ct < CYCLE.SAMPLE_START) { bind = 0; p = 'pre' }
-      else if (ct < CYCLE.SAMPLE_END) {
-        const u = (ct - CYCLE.SAMPLE_START) / (CYCLE.SAMPLE_END - CYCLE.SAMPLE_START)
-        bind = 1 - Math.pow(1 - u, 2.4); p = 'sampling'
-      } else if (ct < CYCLE.REST_END) { bind = 1; p = 'settled' }
-      else if (ct < CYCLE.RELEASE_END) {
-        const u = (ct - CYCLE.REST_END) / (CYCLE.RELEASE_END - CYCLE.REST_END)
-        bind = 1 - u; p = 'settled'
-      } else if (ct < CYCLE.TOTAL) { bind = 0; p = 'settled' }
-      else { cycleAnchor += CYCLE.TOTAL; bind = 0; p = 'settled' }
-
+      let bind: number
+      if (t < TIMING.SAMPLE_START_MS) bind = 0
+      else if (t < TIMING.SAMPLE_END_MS) {
+        const u = (t - TIMING.SAMPLE_START_MS) /
+          (TIMING.SAMPLE_END_MS - TIMING.SAMPLE_START_MS)
+        // easeOutQuart — quick at start, gentle finish
+        bind = 1 - Math.pow(1 - u, 2.4)
+      } else {
+        bind = 1
+      }
       bindRef.current = bind
 
-      // update phase state (and DOM-bound CSS) ONLY when it changes
-      if (p !== phaseRef.current) {
-        phaseRef.current = p
-        setPhaseState(p)
-      }
-
-      // direct-DOM step counter — bypass React entirely
-      if (stepLabelRef.current && tSec < CYCLE.SAMPLE_END) {
-        const u = Math.max(0, Math.min(1, (ct - CYCLE.SAMPLE_START) / (CYCLE.SAMPLE_END - CYCLE.SAMPLE_START)))
+      // direct-DOM step counter — bypass React
+      if (stepLabelRef.current && t < TIMING.SAMPLE_END_MS + 200) {
+        const u = Math.max(0, Math.min(1,
+          (t - TIMING.SAMPLE_START_MS) /
+          (TIMING.SAMPLE_END_MS - TIMING.SAMPLE_START_MS)
+        ))
         const step = Math.round((1 - Math.pow(1 - u, 2.4)) * TOTAL_STEPS)
         const sigma = Math.max(0, 1 - step / TOTAL_STEPS)
-        stepLabelRef.current.textContent = p === 'pre'
+        stepLabelRef.current.textContent = t < TIMING.SAMPLE_START_MS
           ? '// awaiting sample'
           : `// ${String(step).padStart(2, '0')} / ${TOTAL_STEPS} · σ ${sigma.toFixed(2)} · seed 0x4b`
+      }
+
+      if (!metadataKicked && t > 2750) {
+        metadataKicked = true
+        setMetadataVisible(true)
+      }
+      if (!subtitleKicked && t > 3100) {
+        subtitleKicked = true
+        setSubtitleVisible(true)
       }
 
       raf = requestAnimationFrame(tick)
@@ -81,32 +86,25 @@ export default function Hero() {
     return () => { alive = false; cancelAnimationFrame(raf) }
   }, [])
 
-  // typewriter the subtitle once we settle for the first time
+  // typewriter the subtitle once it becomes visible
   useEffect(() => {
-    if (phaseState !== 'settled' || subtitleStarted) return
-    setSubtitleStarted(true)
-    const delay = setTimeout(() => {
-      let i = 0
-      const subTarget = subtitleRef.current
-      const caret = caretRef.current
-      const id = setInterval(() => {
-        i += 1
-        if (subTarget) {
-          // render line breaks; only update textContent of the inner span
-          const slice = SUBTITLE.slice(0, i)
-          subTarget.innerHTML = slice
-            .split('\n')
-            .map((line) => line)
-            .join('<br>')
-        }
-        if (i >= SUBTITLE.length) {
-          clearInterval(id)
-          if (caret) caret.style.display = 'none'
-        }
-      }, 18)
-    }, 350)
-    return () => clearTimeout(delay)
-  }, [phaseState, subtitleStarted])
+    if (!subtitleVisible) return
+    let i = 0
+    const id = setInterval(() => {
+      i += 1
+      const slice = SUBTITLE.slice(0, i)
+      if (subtitleRef.current) {
+        subtitleRef.current.innerHTML = slice
+          .split('\n')
+          .join('<br>')
+      }
+      if (i >= SUBTITLE.length) {
+        clearInterval(id)
+        if (caretRef.current) caretRef.current.style.display = 'none'
+      }
+    }, 18)
+    return () => clearInterval(id)
+  }, [subtitleVisible])
 
   useParticleHeading({
     id: 'hero',
@@ -124,26 +122,34 @@ export default function Hero() {
 
   return (
     <section ref={heroRef} className={styles.hero}>
-      <h1 className={styles.srOnly}>Keyan Hu — notes on conditional diffusion, cross-modal generative models, and the work of boundaries.</h1>
+      <h1 className={styles.srOnly}>
+        Keyan Hu — notes on conditional diffusion, cross-modal generative models,
+        and the work of boundaries.
+      </h1>
 
       <div ref={nameAnchor} className={styles.nameAnchor} aria-hidden="true" />
 
       <div className={styles.belowName}>
         <p
           ref={stepLabelRef}
-          className={`${styles.metadata} ${phaseState !== 'pre' ? styles.metadataVisible : ''}`}
+          className={`${styles.metadata} ${metadataVisible ? styles.metadataVisible : ''}`}
           aria-hidden="true"
         >
           // awaiting sample
         </p>
 
         <p
-          className={`${styles.subtitle} ${subtitleStarted ? styles.subtitleVisible : ''}`}
+          className={`${styles.subtitle} ${subtitleVisible ? styles.subtitleVisible : ''}`}
           aria-hidden="true"
         >
           <span ref={subtitleRef} />
           <span ref={caretRef} className={styles.caret}>▍</span>
         </p>
+      </div>
+
+      <div className={styles.scrollHint} aria-hidden="true">
+        <span>scroll</span>
+        <span className={styles.scrollLine} />
       </div>
     </section>
   )
