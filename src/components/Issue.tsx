@@ -1,20 +1,59 @@
 import styles from './Issue.module.css'
 
+type Work = {
+  num: string
+  title: React.ReactNode
+  dek: string
+  venue: string
+  role: string
+  links: { label: string; href: string }[]
+}
+
+const works: Work[] = [
+  {
+    num: '01',
+    title: (
+      <>
+        Discriminative &amp; <em>Diffusion-based</em>, integrated.
+      </>
+    ),
+    dek: 'A two-stage pipeline that lets each model own what it is good at.',
+    venue: 'IEEE TPAMI · 2026',
+    role: 'Second author',
+    links: [
+      { label: 'arXiv →', href: 'https://arxiv.org/abs/2507.01573' },
+      { label: 'Code →', href: 'https://github.com/KeyanHu-git/IDGBR' }
+    ]
+  },
+  {
+    num: '02',
+    title: (
+      <>
+        On <em>Change</em>, as spatial consistency.
+      </>
+    ),
+    dek: 'A Siamese head with co-registration baked in as inductive bias.',
+    venue: 'IEEE J-STARS · 2025',
+    role: 'Second author',
+    links: [
+      { label: 'arXiv →', href: 'https://arxiv.org/abs/2503.20734' },
+      { label: 'DOI →', href: 'https://doi.org/10.1109/JSTARS.2025.3555849' }
+    ]
+  }
+]
+
 /**
- * Issue — paper-coloured editorial spread.
- *
- * Per the user's standing instruction, the feature articles intentionally
- * say only *what* was made, not how. The marginalia and results spines
- * have been removed; what remains is: title, dek, one sentence of plain
- * statement, the venue / role / authors, and links to the public artifacts.
+ * Single paper-coloured personal page. Cover · Works · Margin · Contact.
+ * No per-paper full-page treatment any more — works live as a compact
+ * editorial list within the same page.
  */
 export default function Issue() {
   return (
-    <div className={styles.issue}>
+    <div className={styles.issue} id="cover">
       <div className={styles.frame}>
 
         {/* ============ COVER ============ */}
-        <section className={styles.cover} id="cover">
+        <section className={styles.cover}>
           <div className={styles.coverRow}>
             <div className={styles.coverMeta}>
               <div className={styles.coverIssue}>Issue Nº 01</div>
@@ -32,16 +71,16 @@ export default function Issue() {
                 The work of <em>boundaries</em>.
               </h2>
               <p className={styles.coverDek}>
-                Notes on conditional diffusion, cross-modal generative models,
-                and the quiet work of where one model in a pipeline ends and
-                the next begins.
+                Notes on conditional diffusion, cross-modal generative
+                models, and the quiet work of where one model in a pipeline
+                ends and the next begins.
               </p>
             </div>
 
             <aside className={styles.coverPhoto}>
               <div className={styles.coverStamp}>
                 Cover Story
-                <small>p. 02 — § 01</small>
+                <small>Spring 2026</small>
               </div>
               <img src="/images/photo_navy_casual.png" alt="Portrait of Keyan Hu" />
               <p className={styles.coverCaption}>
@@ -49,182 +88,97 @@ export default function Issue() {
               </p>
             </aside>
           </div>
-
-          <div className={styles.toc}>
-            <div className={styles.tocHeader}>
-              <span className={styles.tocLabel}>In this issue</span>
-              <span className={styles.tocCount}>Two features · One letter</span>
-            </div>
-            <ul className={styles.tocList}>
-              <li className={styles.tocItem}>
-                <span className={styles.tocNum}>§ 01</span>
-                <a href="#f-01" className={styles.tocTitle}>
-                  Discriminative &amp; <em>Diffusion</em>, integrated.
-                </a>
-                <span className={styles.tocDots} />
-                <span className={styles.tocVenue}>TPAMI · 2026</span>
-              </li>
-              <li className={styles.tocItem}>
-                <span className={styles.tocNum}>§ 02</span>
-                <a href="#f-02" className={styles.tocTitle}>
-                  On <em>Change</em>, as spatial consistency.
-                </a>
-                <span className={styles.tocDots} />
-                <span className={styles.tocVenue}>J-STARS · 2025</span>
-              </li>
-              <li className={styles.tocItem}>
-                <span className={styles.tocNum}>—</span>
-                <a href="#margin" className={styles.tocTitle}>
-                  <em>Notes</em> from the margin.
-                </a>
-                <span className={styles.tocDots} />
-                <span className={styles.tocVenue}>Editor's letter</span>
-              </li>
-            </ul>
-          </div>
         </section>
 
-        {/* ============ FEATURE § 01 — IDGBR ============ */}
-        <article className={styles.feature} id="f-01">
-          <div className={styles.featureGrid}>
-            <aside className={styles.fSide}>
-              <div className={styles.anchor}>§ 01 / Feature</div>
-              <div className={styles.venue}><em>IEEE TPAMI</em></div>
-              <div className={styles.venueYear}>2026</div>
-              <div className={styles.role}>Second author</div>
+        {/* ============ WORKS — compact editorial list ============ */}
+        <section className={styles.works} id="works">
+          <header className={styles.worksHead}>
+            <span className={styles.worksLabel}>Works</span>
+            <span className={styles.worksCount}>Two published</span>
+          </header>
 
-              <div className={styles.authors}>
-                <div className={styles.authorsLabel}>Authors</div>
-                <ul>
-                  <li>Hao Wang</li>
-                  <li className={styles.me}>Keyan Hu</li>
-                  <li>Xin Guo</li>
-                  <li>Haifeng Li</li>
-                  <li>Chao Tao</li>
+          <ol className={styles.worksList}>
+            {works.map((w) => (
+              <li key={w.num} className={styles.work}>
+                <div className={styles.workNum}>§ {w.num}</div>
+
+                <div className={styles.workBody}>
+                  <h3 className={styles.workTitle}>{w.title}</h3>
+                  <p className={styles.workDek}>{w.dek}</p>
+
+                  <div className={styles.workFoot}>
+                    <span className={styles.workVenue}>{w.venue}</span>
+                    <span className={styles.workDot}>·</span>
+                    <span className={styles.workRole}>{w.role}</span>
+                  </div>
+                </div>
+
+                <ul className={styles.workLinks}>
+                  {w.links.map((l) => (
+                    <li key={l.label}>
+                      <a href={l.href} target="_blank" rel="noopener noreferrer">
+                        {l.label}
+                      </a>
+                    </li>
+                  ))}
                 </ul>
-              </div>
-            </aside>
-
-            <div className={styles.fMain}>
-              <h2 className={styles.fHeadline}>
-                Discriminative &amp; <em>Diffusion-based</em>, integrated.
-              </h2>
-              <p className={styles.fDek}>
-                A two-stage pipeline that lets each model own
-                what it is good at.
-              </p>
-
-              <hr className={styles.fShortRule} />
-
-              <div className={styles.fRead}>
-                <a href="https://arxiv.org/abs/2507.01573" target="_blank" rel="noopener noreferrer">
-                  Read on arXiv <span className={styles.arr}>→</span>
-                </a>
-                <a href="https://github.com/KeyanHu-git/IDGBR" target="_blank" rel="noopener noreferrer">
-                  Code <span className={styles.arr}>→</span>
-                </a>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        {/* ============ FEATURE § 02 — SChanger ============ */}
-        <article className={styles.feature} id="f-02">
-          <div className={styles.featureGrid}>
-            <aside className={styles.fSide}>
-              <div className={styles.anchor}>§ 02 / Feature</div>
-              <div className={styles.venue}><em>IEEE J-STARS</em></div>
-              <div className={styles.venueYear}>2025</div>
-              <div className={styles.role}>Second author</div>
-
-              <div className={styles.authors}>
-                <div className={styles.authorsLabel}>Authors</div>
-                <ul>
-                  <li>Ziyu Zhou</li>
-                  <li className={styles.me}>Keyan Hu</li>
-                  <li>Yutian Fang</li>
-                  <li>Xiaoping Rui</li>
-                </ul>
-              </div>
-            </aside>
-
-            <div className={styles.fMain}>
-              <h2 className={styles.fHeadline}>
-                On <em>Change</em>,<br />as spatial consistency.
-              </h2>
-              <p className={styles.fDek}>
-                A Siamese head with co-registration baked in
-                as inductive bias.
-              </p>
-
-              <hr className={styles.fShortRule} />
-
-              <div className={styles.fRead}>
-                <a href="https://arxiv.org/abs/2503.20734" target="_blank" rel="noopener noreferrer">
-                  Read on arXiv <span className={styles.arr}>→</span>
-                </a>
-                <a href="https://doi.org/10.1109/JSTARS.2025.3555849" target="_blank" rel="noopener noreferrer">
-                  DOI <span className={styles.arr}>→</span>
-                </a>
-              </div>
-            </div>
-          </div>
-        </article>
+              </li>
+            ))}
+          </ol>
+        </section>
 
         {/* ============ MARGIN / About ============ */}
-        <section className={styles.essay} id="margin">
-          <div className={styles.essayGrid}>
-            <aside className={styles.essaySide}>
-              <div className={styles.essayLabel}>
+        <section className={styles.margin} id="margin">
+          <div className={styles.marginGrid}>
+            <aside className={styles.marginSide}>
+              <div className={styles.marginLabel}>
                 <em>Notes</em> from the margin.
               </div>
-              <div className={styles.essayByline}>
+              <div className={styles.marginByline}>
                 Editor's letter<br />
                 Issue Nº 01<br />
                 Spring 2026
               </div>
             </aside>
 
-            <div className={styles.essayMain}>
-              <h2 className={styles.essayH}>
+            <div className={styles.marginMain}>
+              <h3 className={styles.marginH}>
                 Where one model ends, the next begins.
-              </h2>
-
+              </h3>
               <p>
                 I'm a graduate student at Central&nbsp;South&nbsp;University,
                 working on conditional diffusion and cross-modal generative
                 models.
               </p>
               <p>
-                I write here when something we finished is interesting enough
-                to be re-read by a stranger.
+                I write here when something we finished is interesting
+                enough to be re-read by a stranger.
               </p>
-
-              <p className={styles.essaySig}>— Keyan</p>
+              <p className={styles.marginSig}>— Keyan</p>
             </div>
 
-            <aside className={styles.essayRight}>
-              <div className={styles.essayBlock}>
-                <div className={styles.essayLbl}>Get in touch</div>
-                <div className={styles.essayVal}>
+            <aside className={styles.marginRight}>
+              <div className={styles.contactBlock}>
+                <div className={styles.contactLbl}>Get in touch</div>
+                <div className={styles.contactVal}>
                   <a href="mailto:phycheor@gmail.com">phycheor@gmail.com</a>
                 </div>
               </div>
-              <div className={styles.essayBlock}>
-                <div className={styles.essayLbl}>Code</div>
-                <div className={styles.essayVal}>
+              <div className={styles.contactBlock}>
+                <div className={styles.contactLbl}>Code</div>
+                <div className={styles.contactVal}>
                   <a href="https://github.com/KeyanHu-git" target="_blank" rel="noopener noreferrer">
                     github.com/KeyanHu-git
                   </a>
                 </div>
               </div>
-              <div className={styles.essayBlock}>
-                <div className={styles.essayLbl}>Affiliation</div>
-                <div className={styles.essayVal}>
+              <div className={styles.contactBlock}>
+                <div className={styles.contactLbl}>Affiliation</div>
+                <div className={styles.contactVal}>
                   Central&nbsp;South<br />University
                 </div>
               </div>
-              <div className={styles.essayColophon}>
+              <div className={styles.colophon}>
                 Set in Fraunces, Inter,<br />
                 JetBrains Mono · Issue Nº 01 ·<br />
                 Spring 2026
@@ -233,10 +187,9 @@ export default function Issue() {
           </div>
         </section>
 
-        {/* ============ FOOTER ============ */}
         <footer className={styles.foot}>
           <span>Keyan Hu · Issue Nº 01 · Spring 2026</span>
-          <span>·</span>
+          <span className={styles.footDot}>·</span>
           <span>Made in Changsha, on paper</span>
         </footer>
 

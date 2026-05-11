@@ -1,18 +1,18 @@
 import BackgroundScene from './components/BackgroundScene'
 import Hero from './components/Hero'
-import Imprint from './components/Imprint'
+import PixelDiffusion from './components/PixelDiffusion'
 import Issue from './components/Issue'
 import styles from './App.module.css'
 
 /**
- * Page composition:
- *   • Hero      — dark, cinematic, particle sampler converging "Keyan Hu"
- *   • Imprint   — cinnabar publisher's seal bridging the two colour systems
- *   • Issue     — paper-coloured editorial spread
+ * Three acts:
+ *   1. Hero          — cinematic dark; particles converge into "Keyan Hu"
+ *   2. PixelDiffusion — scroll-driven reverse-diffusion grid; noise → paper
+ *   3. Issue         — a single paper-coloured personal page
  *
- * No fade gradient between hero and issue. The Imprint is the bridge —
- * it reframes the dark→paper contrast as the cover band of a printed
- * publication rather than a vestigial colour transition.
+ * No Imprint band any more — the pixel-diffusion section *is* the bridge.
+ * Form = content all the way: a real reverse-sampling trajectory takes
+ * you from one visual language to the other.
  */
 export default function App() {
   return (
@@ -20,7 +20,7 @@ export default function App() {
       <BackgroundScene />
       <main className={styles.main}>
         <Hero />
-        <Imprint />
+        <PixelDiffusion />
         <Issue />
       </main>
     </div>
