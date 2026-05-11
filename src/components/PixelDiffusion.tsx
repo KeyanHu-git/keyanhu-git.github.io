@@ -135,9 +135,33 @@ export default function PixelDiffusion() {
 
     let raf = 0
     let alive = true
+    let inView = true   // assume so until IO says otherwise; flips to false on mount before IO fires
+
+    // Suspend the RAF loop entirely when this section is off-screen.
+    // Without this, the loop keeps writing W×H Uint32 every frame even
+    // while the user is reading the hero or the Issue — burning ~20-30%
+    // of a core for invisible work. This is the main lag root cause.
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const next = e.isIntersecting
+          if (next && !inView) {
+            // returning into view — kick the loop back to life
+            inView = true
+            raf = requestAnimationFrame(tick)
+          } else if (!next && inView) {
+            inView = false
+            cancelAnimationFrame(raf)
+            raf = 0
+          }
+        }
+      },
+      { rootMargin: '120px' }  // start a touch before/after the boundary
+    )
+    io.observe(section)
 
     const tick = () => {
-      if (!alive) return
+      if (!alive || !inView) return
       const tSec = performance.now() / 1000
 
       const rect = section.getBoundingClientRect()
@@ -259,6 +283,7 @@ export default function PixelDiffusion() {
       alive = false
       cancelAnimationFrame(raf)
       ro.disconnect()
+      io.disconnect()
     }
   }, [])
 

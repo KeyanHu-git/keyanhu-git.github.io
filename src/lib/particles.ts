@@ -49,6 +49,10 @@ export interface ParticleHandle {
   setStage(s: Partial<ParticleStage>): void
   setScrollVelocity(dy: number): void
   setVisibility(v: number): void
+  /** Suspend / resume the RAF loop. Used to fully pause the engine
+   *  when the hero is off-screen (no point simulating 5000 particles
+   *  while the user is reading the issue). */
+  setActive(active: boolean): void
   dispose(): void
 }
 
@@ -170,7 +174,8 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     canvas.style.background =
       'radial-gradient(ellipse at 50% 35%, #0c0c22 0%, #060616 55%, #030210 100%)'
     return {
-      setStage() {}, setScrollVelocity() {}, setVisibility() {}, dispose() {}
+      setStage() {}, setScrollVelocity() {}, setVisibility() {},
+      setActive() {}, dispose() {}
     }
   }
 
@@ -534,6 +539,16 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     },
     setScrollVelocity(dy) { scrollVel = dy },
     setVisibility(v) { visibility = Math.max(0, Math.min(1, v)) },
+    setActive(active) {
+      if (active && !running) {
+        running = true
+        raf = requestAnimationFrame(render)
+      } else if (!active && running) {
+        running = false
+        cancelAnimationFrame(raf)
+        raf = 0
+      }
+    },
     dispose() {
       running = false
       cancelAnimationFrame(raf)

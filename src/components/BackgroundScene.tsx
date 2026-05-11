@@ -48,17 +48,24 @@ export default function BackgroundScene() {
 
   // scroll-driven backdrop + canvas fade — particles vanish once we leave
   // the hero. Steeper curve than before: fully out by 45% of viewport.
+  // Additionally: when fully out, suspend the RAF loop entirely.
   useEffect(() => {
+    let lastActive = true
     const onScroll = () => {
       const y = window.scrollY
       const h = window.innerHeight
       const vis = Math.max(0, Math.min(1, 1 - (y - h * 0.05) / (h * 0.40)))
-      useSceneStore.getState().handle?.setVisibility(vis)
+      const handle = useSceneStore.getState().handle
+      handle?.setVisibility(vis)
       if (wrapRef.current) {
-        // wrap opacity reaches 0 a touch later than the particles so the
-        // backdrop can soak up any residual FBO glow
         const wrapOp = Math.max(0, Math.min(1, 1 - (y - h * 0.08) / (h * 0.55)))
         wrapRef.current.style.opacity = String(wrapOp)
+      }
+      // suspend the engine once well past hero
+      const shouldBeActive = vis > 0.02
+      if (shouldBeActive !== lastActive) {
+        lastActive = shouldBeActive
+        handle?.setActive(shouldBeActive)
       }
     }
     onScroll()
