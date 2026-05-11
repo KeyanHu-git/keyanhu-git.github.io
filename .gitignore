@@ -7,3 +7,10 @@ dist/
 .vscode/
 .idea/
 .superpowers/
+
+# build / preview artefacts
+.preview/
+*.tsbuildinfo
+vite.config.d.ts
+vite.config.js
+
