@@ -4,57 +4,57 @@ import styles from './PixelDiffusion.module.css'
 /**
  * Pixel transition between hero (dark) and Issue (paper).
  *
- * Mechanism: a vertical hero→paper gradient is *always* present. It is
- * sampled at progressively coarser then finer pixel grids as the user
- * scrolls. The vertical mapping is invariant — the top of the canvas
- * always reads as hero indigo, the bottom always reads as paper —
- * so the transition is a *resolution* event, not a noise event.
+ * Performance-first rewrite:
+ *   • One ImageData buffer per frame, populated via Uint32Array.fill.
+ *     Zero canvas API calls in the inner loop, zero string allocation.
+ *     A 1px-cell frame fills ~1.3M pixels via SIMD-fast Uint32 fills.
+ *   • The /02 chapter mark is pre-rendered to an offscreen canvas
+ *     once at resize, then composited per frame with a cheap globalAlpha
+ *     drawImage rather than fillText.
+ *   • canvas is rendered at devicePixel ratio 1 (transition is pixel
+ *     art — retina sharpness would be a contradiction in terms).
  *
- * Synthesis of two agent proposals:
- *   • Sweep — continuous 180vh, non-symmetric peak at p=0.55,
- *     particles snap to cell grid in the early phase, /02 anchor
- *     at mid, dusk bridge stop #5A4A52 in the gradient.
- *   • Step  — Lab-space gradient interpolation, mono telemetry,
- *     cellSize quantised to discrete steps (active choice, not
- *     accidental smear).
- *
- * Result: scroll progress is continuous; cellSize jumps between 9
- * discrete values; the perceived effect is "the eye is forgetting
- * how to look closely, then remembering."
+ * The vertical hero→paper gradient is invariant. Cell size jumps
+ * between 9 discrete steps along a non-symmetric curve peaking at
+ * p≈0.55. Top of canvas always reads as hero indigo, bottom always
+ * as paper.
  */
 
-// Discrete cell sizes (CSS px). Quantising gives every frame a
-// deliberate look — never an in-between blur.
 const STEPS = [1, 2, 4, 7, 12, 20, 32, 44, 56]
 
-// Gradient stops in OKLab-ish RGB triples. y is 0 at top of canvas.
 type Stop = { y: number; r: number; g: number; b: number }
 const GRAD: Stop[] = [
-  { y: 0.00, r: 0x05, g: 0x05, b: 0x14 },  // hero indigo (top)
-  { y: 0.28, r: 0x1d, g: 0x16, b: 0x32 },  // deep violet
-  { y: 0.50, r: 0x5a, g: 0x4a, b: 0x52 },  // dusk bridge — avoids dead grey
-  { y: 0.74, r: 0xa8, g: 0x9c, b: 0x8e },  // warm dust
-  { y: 1.00, r: 0xf4, g: 0xef, b: 0xe6 }   // paper (bottom)
+  { y: 0.00, r: 0x05, g: 0x05, b: 0x14 },
+  { y: 0.28, r: 0x1d, g: 0x16, b: 0x32 },
+  { y: 0.50, r: 0x5a, g: 0x4a, b: 0x52 },
+  { y: 0.74, r: 0xa8, g: 0x9c, b: 0x8e },
+  { y: 1.00, r: 0xf4, g: 0xef, b: 0xe6 }
 ]
 
-function sampleGradient(yNorm: number): [number, number, number] {
-  // find bracketing stops
+function smoothstep(t: number): number {
+  return t * t * (3 - 2 * t)
+}
+
+function sampleGradient(yNorm: number, out: [number, number, number]): void {
   for (let i = 0; i < GRAD.length - 1; i++) {
     const a = GRAD[i]
     const b = GRAD[i + 1]
     if (yNorm <= b.y) {
       const t = (yNorm - a.y) / (b.y - a.y)
-      // smoothstep interpolation — softer than linear
-      const e = t * t * (3 - 2 * t)
-      return [
-        a.r + (b.r - a.r) * e,
-        a.g + (b.g - a.g) * e,
-        a.b + (b.b - a.b) * e
-      ]
+      const e = smoothstep(Math.max(0, Math.min(1, t)))
+      out[0] = a.r + (b.r - a.r) * e
+      out[1] = a.g + (b.g - a.g) * e
+      out[2] = a.b + (b.b - a.b) * e
+      return
     }
   }
   const last = GRAD[GRAD.length - 1]
-  return [last.r, last.g, last.b]
+  out[0] = last.r; out[1] = last.g; out[2] = last.b
+}
+
+/** Pack RGB into ABGR Uint32 (little-endian RGBA layout in ImageData). */
+function packU32(r: number, g: number, b: number): number {
+  return ((0xff << 24) | (b << 16) | (g << 8) | r) >>> 0
 }
 
 export default function PixelDiffusion() {
@@ -69,116 +69,182 @@ export default function PixelDiffusion() {
     const ctx = canvas.getContext('2d', { alpha: false })
     if (!ctx) return
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
     let W = 0
     let H = 0
+    let imageData: ImageData
+    let u32: Uint32Array
+
+    // ===== offscreen "/02" anchor — pre-rasterised once per resize =====
+    const overlay = document.createElement('canvas')
+    const overlayCtx = overlay.getContext('2d')!
+
+    const buildOverlay = () => {
+      overlay.width = W
+      overlay.height = H
+      overlayCtx.clearRect(0, 0, W, H)
+      overlayCtx.fillStyle = 'rgb(176, 48, 28)'        // cinnabar
+      overlayCtx.font = `500 ${Math.floor(H * 0.18)}px "Fraunces", Georgia, serif`
+      overlayCtx.textAlign = 'center'
+      overlayCtx.textBaseline = 'middle'
+      overlayCtx.fillText('/ 02', W / 2, H * 0.5)
+    }
 
     const resize = () => {
+      // dpr=1 deliberate: this section *is* pixel art, retina is moot
       W = window.innerWidth
       H = window.innerHeight
-      canvas.width = Math.max(1, Math.floor(W * dpr))
-      canvas.height = Math.max(1, Math.floor(H * dpr))
+      canvas.width = W
+      canvas.height = H
       canvas.style.width = W + 'px'
       canvas.style.height = H + 'px'
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.imageSmoothingEnabled = false
+      imageData = ctx.createImageData(W, H)
+      u32 = new Uint32Array(imageData.data.buffer)
+      buildOverlay()
     }
     resize()
     const ro = new ResizeObserver(resize)
     ro.observe(document.documentElement)
+
+    // ===== pre-computed gradient: one colour per row of pixel y =====
+    // Looking up sampleGradient(y/H) inside the hot loop would burn
+    // millions of branch evals; cache the gradient per pixel row.
+    let rowR = new Float32Array(0)
+    let rowG = new Float32Array(0)
+    let rowB = new Float32Array(0)
+
+    const ensureRowCache = () => {
+      if (rowR.length !== H) {
+        rowR = new Float32Array(H)
+        rowG = new Float32Array(H)
+        rowB = new Float32Array(H)
+        const tmp: [number, number, number] = [0, 0, 0]
+        for (let y = 0; y < H; y++) {
+          sampleGradient(y / (H - 1), tmp)
+          rowR[y] = tmp[0]
+          rowG[y] = tmp[1]
+          rowB[y] = tmp[2]
+        }
+      }
+    }
+    ensureRowCache()
+
+    // anchor band clamps — recomputed per resize
+    const anchorRowsTop = () => Math.floor(H * 0.10)
+    const anchorRowsBot = () => Math.floor(H * 0.88)
 
     let raf = 0
     let alive = true
 
     const tick = () => {
       if (!alive) return
-      const t = performance.now() / 1000
+      const tSec = performance.now() / 1000
 
       const rect = section.getBoundingClientRect()
       const total = rect.height - H
       let p = 0
       if (total > 0) p = Math.max(0, Math.min(1, -rect.top / total))
 
-      // Non-symmetric curve — peak at p≈0.55, slow rise then slow fall.
-      // pow(p, 0.85) skews the input, sin(π·)^2.4 sharpens the peak.
       const pSkew = Math.pow(p, 0.85)
       const curveP = Math.pow(Math.sin(Math.PI * pSkew), 2.4)
-
       const idx = Math.round(curveP * (STEPS.length - 1))
       const cell = STEPS[idx]
+
+      ensureRowCache()
+      const topAnchor = anchorRowsTop()
+      const botAnchor = anchorRowsBot()
+
+      // ============ FILL ImageData ============
 
       const cols = Math.ceil(W / cell)
       const rows = Math.ceil(H / cell)
 
-      for (let y = 0; y < rows; y++) {
-        // Sample at the *centre* of each cell, then the entire cell shows
-        // that one colour — proper pixel-art sampling.
-        const sampleY = (y + 0.5) * cell / H
+      // For each cell row: sample colour at cell centre (one row of cells
+      // share base colour), then iterate columns to add jitter/sparks,
+      // then write a rectangle of pixels via Uint32Array.fill.
+      const sparksActive = (cell >= 8) && (p < 0.5)
 
-        // tiny vertical jitter so a perfectly horizontal cell row doesn't
-        // feel like banding — bounded so it can't break the gradient feel
-        const jitterY = ((y * 13 + 7) % 11) / 11 * 0.004
+      for (let row = 0; row < rows; row++) {
+        const cy = row * cell
+        const centreY = Math.min(H - 1, cy + (cell >> 1))
 
-        const baseRGB = sampleGradient(Math.min(1, sampleY + jitterY))
+        const baseR = rowR[centreY]
+        const baseG = rowG[centreY]
+        const baseB = rowB[centreY]
 
-        for (let x = 0; x < cols; x++) {
-          // per-cell tint variation — a few grades of luminance jitter
-          // pegged to a stable hash so cells don't shimmer
-          const h = ((x * 19 + y * 31 + 11) % 17) / 17
-          const lum = (h - 0.5) * 6  // ±3 RGB units
+        // jitter is per cell — stable across frames so cells don't shimmer
+        // (compute once per cell, fill the whole cell square with it)
+        const rowJitterBase = ((row * 13 + 7) % 11) - 5   // -5..+5
 
-          // hero particle echo in the upper-third when cellSize is large
-          // — gives the cloud a "frozen into the grid" feeling for the
-          // first half of the transition
-          let r = baseRGB[0] + lum
-          let g = baseRGB[1] + lum
-          let b = baseRGB[2] + lum
+        // top / bottom anchor — force these rows to clean hero/paper
+        const inTopAnchor = centreY < topAnchor
+        const inBotAnchor = centreY >= botAnchor
 
-          if (cell >= 8 && sampleY < 0.42 && p < 0.5) {
-            // sparse rust pixels — a particle survivor of the hero cloud
-            const cellSeed = (x * 73856093) ^ (y * 19349663)
-            const spark = (Math.sin(cellSeed + t * 0.7) * 0.5 + 0.5)
-            if (spark > 0.985) {
-              r = 217; g = 119; b = 87        // #d97757 rust
-            } else if (spark > 0.97) {
-              r = 167; g = 139; b = 255       // #a78bff dusty purple
-            }
-          }
+        for (let col = 0; col < cols; col++) {
+          const cx = col * cell
 
-          // paper anchor — the lowest 12% of the canvas is *never* darker
-          // than the lower gradient stop, even with jitter, so the bottom
-          // edge of the transition always reads as paper
-          if (sampleY > 0.88) {
-            const k = Math.min(1, (sampleY - 0.88) / 0.12)
+          // luminance jitter
+          const h = ((col * 19 + row * 31 + 11) % 17)
+          let lum = (h / 17 - 0.5) * 6 + rowJitterBase * 0.4
+
+          let r = baseR + lum
+          let g = baseG + lum
+          let b = baseB + lum
+
+          if (inTopAnchor) {
+            const k = 1 - centreY / topAnchor    // 1 at top, 0 at end of band
+            r = r * (1 - k) + 5 * k
+            g = g * (1 - k) + 5 * k
+            b = b * (1 - k) + 20 * k
+          } else if (inBotAnchor) {
+            const k = (centreY - botAnchor) / (H - botAnchor)
             r = r * (1 - k) + 244 * k
             g = g * (1 - k) + 239 * k
             b = b * (1 - k) + 230 * k
           }
-          // mirror anchor at top — keep hero indigo
-          if (sampleY < 0.10) {
-            const k = Math.min(1, (0.10 - sampleY) / 0.10)
-            r = r * (1 - k) + 5 * k
-            g = g * (1 - k) + 5 * k
-            b = b * (1 - k) + 20 * k
+
+          // hero particle echo in upper third, large cells, early progress
+          if (sparksActive && centreY < H * 0.42) {
+            const seed = ((col * 73856093) ^ (row * 19349663)) >>> 0
+            const sparkPhase = Math.sin(seed + tSec * 0.7) * 0.5 + 0.5
+            if (sparkPhase > 0.985) {
+              r = 217; g = 119; b = 87
+            } else if (sparkPhase > 0.97) {
+              r = 167; g = 139; b = 255
+            }
           }
 
-          ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`
-          ctx.fillRect(x * cell, y * cell, cell, cell)
+          // clamp + pack
+          const rr = r < 0 ? 0 : r > 255 ? 255 : r | 0
+          const gg = g < 0 ? 0 : g > 255 ? 255 : g | 0
+          const bb = b < 0 ? 0 : b > 255 ? 255 : b | 0
+          const c32 = packU32(rr, gg, bb)
+
+          // fill the cell rectangle in the Uint32Array
+          const x0 = cx
+          const x1 = Math.min(W, cx + cell)
+          const y0 = cy
+          const y1 = Math.min(H, cy + cell)
+          const cellW = x1 - x0
+
+          for (let py = y0; py < y1; py++) {
+            const start = py * W + x0
+            u32.fill(c32, start, start + cellW)
+          }
         }
       }
 
-      // Mid-flight anchor: "/ 02" — only at peak coarseness, very faint
+      ctx.putImageData(imageData, 0, 0)
+
+      // ===== /02 anchor =====
       if (curveP > 0.6) {
-        const labelOp = (curveP - 0.6) / 0.4 * 0.32
-        ctx.fillStyle = `rgba(176, 48, 28, ${labelOp})`
-        ctx.font = `500 ${Math.floor(H * 0.18)}px "Fraunces", Georgia, serif`
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillStyle = `rgba(176, 48, 28, ${labelOp})`
-        ctx.fillText('/ 02', W / 2, H * 0.5)
+        const labelOp = Math.min(1, (curveP - 0.6) / 0.4) * 0.32
+        ctx.globalAlpha = labelOp
+        ctx.drawImage(overlay, 0, 0)
+        ctx.globalAlpha = 1
       }
 
-      // HUD — direct DOM, no React re-render
+      // HUD (direct DOM, no React)
       if (hudRef.current) {
         const sigma = (1 - curveP).toFixed(2)
         hudRef.current.textContent =
