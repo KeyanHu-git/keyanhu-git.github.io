@@ -1,5 +1,11 @@
 .app {
+  position: relative;
   min-height: 100vh;
-  background: var(--bg);
   color: var(--fg);
+  background: #050514;
+}
+
+.main {
+  position: relative;
+  z-index: 2;
 }

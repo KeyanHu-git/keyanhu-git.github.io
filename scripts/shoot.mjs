@@ -22,7 +22,8 @@ const browser = await puppeteer.launch({
 
 const page = await browser.newPage()
 await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 30000 })
-await new Promise((r) => setTimeout(r, 4000))
+// wait long enough for sampler + subtitle type-in to finish (~3.7s)
+await new Promise((r) => setTimeout(r, 6000))
 
 // Hero
 await page.screenshot({ path: `${OUT}/01-hero.png`, fullPage: false })
@@ -30,9 +31,9 @@ await page.screenshot({ path: `${OUT}/01-hero.png`, fullPage: false })
 // Full page
 await page.screenshot({ path: `${OUT}/00-full.png`, fullPage: true })
 
-// Research
+// Research / work
 await page.evaluate(() => {
-  document.getElementById('research')?.scrollIntoView({ behavior: 'instant', block: 'start' })
+  document.getElementById('work')?.scrollIntoView({ behavior: 'instant', block: 'start' })
 })
 await new Promise((r) => setTimeout(r, 1500))
 await page.screenshot({ path: `${OUT}/02-research.png`, fullPage: false })
