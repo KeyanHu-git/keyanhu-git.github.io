@@ -1,0 +1,82 @@
+:root {
+  /* surface */
+  --bg: #050514;
+  --bg-elevated: #0a0c1a;
+  --bg-veil: rgba(5, 5, 20, 0.7);
+
+  /* foreground */
+  --fg: #f0eee9;
+  --fg-dim: #aaa7a0;
+  --fg-faint: #5a5a5a;
+  --fg-metadata: #888888;
+
+  /* accents */
+  --accent: #d97757;       /* warm rust — the Latent Orb */
+  --accent-soft: #a78bff;  /* dusty purple — latent direction */
+  --hairline: rgba(240, 238, 233, 0.08);
+  --hairline-strong: rgba(240, 238, 233, 0.18);
+
+  /* type */
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+  transition: color 220ms ease, opacity 220ms ease;
+}
+
+button {
+  font: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+/* visually-hidden util */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
