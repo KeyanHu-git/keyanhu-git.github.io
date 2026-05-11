@@ -132,77 +132,17 @@ function SchangerSection() {
   )
 }
 
-function PscnetSection() {
-  const ref = useRef<HTMLElement>(null)
-  const anchor = useRef<HTMLDivElement>(null)
-
-  useParticleHeading({
-    id: 'pscnet',
-    text: 'Downscaling',
-    font: fontMain,
-    getFontPx: () => Math.min(window.innerWidth * 0.09, 150),
-    elRef: ref,
-    anchorRef: anchor
-  })
-
-  return (
-    <article ref={ref} className={`${styles.project} ${styles.pscnet}`}>
-      <div className={styles.head}>
-        <span className={styles.idx}>03</span>
-        <span className={styles.venue}>preprint · 2025 · second author</span>
-      </div>
-
-      <div ref={anchor} className={styles.titleAnchor} aria-hidden="true">
-        <span className={styles.particleLabel}>Downscaling</span>
-        <span className={styles.particleLabelSub}>
-          &nbsp;soil moisture, Tibetan&nbsp;Plateau
-        </span>
-      </div>
-
-      <p className={styles.body}>
-        High-resolution soil-moisture inversion is bottlenecked by sparse
-        fine-scale auxiliaries in time. PSCNet introduces validated
-        high-temporal-resolution ERA5-Land variables to downscale the coarse
-        SMAP passive-microwave product. A Multi-Frequency Temporal Fusion
-        module captures temporal dynamics; a bespoke Squeeze-and-Excitation
-        block preserves spatial detail. The result: a seamless 10-km · 3-hour
-        product across the Tibetan Plateau, 2016 – 2018.
-      </p>
-
-      <p className={styles.foot}>
-        <span>SMAP × ERA5-Land · MFTF + SE</span>
-        <span className={styles.dotSep}>·</span>
-        <span>mean R 0.881 · all in-situ sites top-3</span>
-      </p>
-
-      <ul className={styles.links}>
-        <li>
-          <a href="https://arxiv.org/abs/2510.10244" target="_blank" rel="noopener noreferrer" data-cursor="arxiv →">
-            arXiv <span aria-hidden>→</span>
-          </a>
-        </li>
-        <li>
-          <a href="https://github.com/KeyanHu-git/PSCNet" target="_blank" rel="noopener noreferrer" data-cursor="code →">
-            code <span aria-hidden>→</span>
-          </a>
-        </li>
-      </ul>
-    </article>
-  )
-}
-
 export default function Research() {
   return (
     <section className={styles.research} id="work">
       <div className={styles.indexBar}>
         <span>work</span>
         <span className={styles.indexDot}>·</span>
-        <span>01 — 03</span>
+        <span>01 — 02</span>
       </div>
 
       <IdgbrSection />
       <SchangerSection />
-      <PscnetSection />
     </section>
   )
 }

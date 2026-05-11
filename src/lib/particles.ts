@@ -1,52 +1,47 @@
 /**
- * Particle transport engine.
+ * Particle transport engine — WebGL renderer, FBO ping-pong trails.
  *
  *   "Generation is distribution transfer."
  *
- * The page has one visual: a cloud of ~3000 particles. They are sampled
- * from a uniform noise distribution; over time they are transported
- * toward a target distribution — the pixel positions of a text glyph
- * shape provided by `textTargets.buildTargetField`. After arrival the
- * particles release back to noise and the cycle restarts.
+ * Each particle is assigned a *local* target (an offset relative to the
+ * field origin) when the field changes. Per-frame the absolute target
+ * tx/ty is computed from `stage.cx + local_offset` — so as the owning
+ * section scrolls, the targets travel with it smoothly and we never
+ * reshuffle assignments during scroll. That was the source of the
+ * "defocus accumulating" artefact.
  *
- * This file owns nothing visual besides the particles themselves: the
- * backdrop is a near-solid dark, the entire "visual richness" comes
- * from particle behaviour.
+ * Trails come from a proper feedback loop: two framebuffers ping-pong
+ * each frame. We draw the previous frame's texture onto the current
+ * one with a multiplicative fade, then draw new particles on top, then
+ * blit current to screen. No browser-side preserveDrawingBuffer; we
+ * own the decay.
  */
 
 import type { TargetField } from './textTargets'
 
-const COUNT = 4500
+const COUNT = 3500
+const STRIDE = 7   // x, y, size, r, g, b, a — interleaved
 
 interface Particle {
-  // position (CSS-px)
   x: number
   y: number
-  // velocity
   vx: number
   vy: number
-  // home / origin — drift centre when not bound to a target
   hx: number
   hy: number
-  // target — null when wandering
-  tx: number
-  ty: number
+  // local target coordinates — relative to the active field origin.
+  // Re-assigned only when the field identity changes.
+  ltx: number
+  lty: number
   hasTarget: 0 | 1
-  // age / phase
-  bornAt: number
-  // colour seed (0..1) — drives hue offset
   hueSeed: number
-  // base size
   size: number
 }
 
 export interface ParticleStage {
-  /** centre of the target field in CSS px (top-left of viewport) */
   cx: number
   cy: number
-  /** scale of the convergence — 0 dispersed, 1 fully arrived */
   bind: number
-  /** the target field — null = no target */
   field: TargetField | null
 }
 
@@ -57,31 +52,197 @@ export interface ParticleHandle {
   dispose(): void
 }
 
-const TWO_PI = Math.PI * 2
+const PALETTE: [number, number, number][] = [
+  [217, 119, 87],
+  [231, 138, 96],
+  [196,  98,  74],
+  [218, 140, 138],
+  [167, 139, 255],
+  [142, 124, 224],
+  [240, 234, 222],
+]
 
 function pickHue(seed: number): [number, number, number] {
-  // base = warm rust #d97757 (oklch ≈ 65% L, 0.13 C, 40°)
-  // jitter a band of hues; energy bumps the L upward
-  // (we approximate oklch → rgb via a small lookup so we don't pull oklab)
-  const palette: [number, number, number][] = [
-    [217, 119, 87],   // rust — base
-    [231, 138, 96],   // warm orange tint
-    [196,  98,  74],  // deeper rust
-    [218, 140, 138],  // dusty rose
-    [167, 139, 255],  // dusty purple
-    [142, 124, 224],  // deeper purple
-    [240, 234, 222],  // off-white cream
-  ]
-  const i = Math.min(palette.length - 1, Math.floor(seed * palette.length))
-  return palette[i]
+  const i = Math.min(PALETTE.length - 1, Math.floor(seed * PALETTE.length))
+  return PALETTE[i]
+}
+
+// ---------- shaders ----------
+
+const VS_PARTICLE = /* glsl */ `
+attribute vec2 a_pos;
+attribute float a_size;
+attribute vec4 a_color;
+uniform vec2 u_viewport;
+uniform float u_dpr;
+varying vec4 v_color;
+void main() {
+  vec2 clip = (a_pos / u_viewport) * 2.0 - 1.0;
+  clip.y = -clip.y;
+  gl_Position = vec4(clip, 0.0, 1.0);
+  gl_PointSize = a_size * u_dpr;
+  v_color = a_color;
+}
+`
+
+const FS_PARTICLE = /* glsl */ `
+precision highp float;
+varying vec4 v_color;
+void main() {
+  vec2 c = gl_PointCoord - vec2(0.5);
+  float d = length(c) * 2.0;
+  if (d > 1.0) discard;
+  float alpha = pow(1.0 - d, 1.7);
+  gl_FragColor = vec4(v_color.rgb, v_color.a * alpha);
+}
+`
+
+const VS_QUAD = /* glsl */ `
+attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() {
+  v_uv = (a_pos + 1.0) * 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+`
+
+// Fade pass: sample previous frame, multiply by fade < 1 → trails decay.
+// Y-flipped sample because gl_FragCoord origin is bottom-left.
+const FS_FADE = /* glsl */ `
+precision highp float;
+uniform sampler2D u_prev;
+uniform float u_fade;
+varying vec2 v_uv;
+void main() {
+  vec4 c = texture2D(u_prev, v_uv);
+  gl_FragColor = vec4(c.rgb * u_fade, 1.0);
+}
+`
+
+const FS_PRESENT = /* glsl */ `
+precision highp float;
+uniform sampler2D u_tex;
+varying vec2 v_uv;
+void main() {
+  vec4 c = texture2D(u_tex, v_uv);
+  gl_FragColor = vec4(c.rgb, 1.0);
+}
+`
+
+// ---------- engine ----------
+
+interface FBO {
+  fbo: WebGLFramebuffer
+  tex: WebGLTexture
+  w: number
+  h: number
+}
+
+function makeFbo(gl: WebGLRenderingContext, w: number, h: number): FBO {
+  const tex = gl.createTexture()!
+  gl.bindTexture(gl.TEXTURE_2D, tex)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  const fbo = gl.createFramebuffer()!
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+  return { fbo, tex, w, h }
+}
+
+function destroyFbo(gl: WebGLRenderingContext, f: FBO) {
+  gl.deleteFramebuffer(f.fbo)
+  gl.deleteTexture(f.tex)
 }
 
 export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
-  const ctx = canvas.getContext('2d', { alpha: false })!
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const gl = canvas.getContext('webgl', {
+    alpha: false,
+    antialias: false,
+    premultipliedAlpha: false,
+    preserveDrawingBuffer: false,
+    powerPreference: 'high-performance'
+  }) as WebGLRenderingContext | null
 
+  if (!gl) {
+    canvas.style.background =
+      'radial-gradient(ellipse at 50% 35%, #0c0c22 0%, #060616 55%, #030210 100%)'
+    return {
+      setStage() {}, setScrollVelocity() {}, setVisibility() {}, dispose() {}
+    }
+  }
+
+  const compile = (src: string, type: number) => {
+    const sh = gl.createShader(type)!
+    gl.shaderSource(sh, src)
+    gl.compileShader(sh)
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      throw new Error('shader: ' + gl.getShaderInfoLog(sh))
+    }
+    return sh
+  }
+  const link = (vs: WebGLShader, fs: WebGLShader) => {
+    const p = gl.createProgram()!
+    gl.attachShader(p, vs); gl.attachShader(p, fs)
+    gl.linkProgram(p)
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error('link: ' + gl.getProgramInfoLog(p))
+    }
+    return p
+  }
+
+  const progParticle = link(
+    compile(VS_PARTICLE, gl.VERTEX_SHADER),
+    compile(FS_PARTICLE, gl.FRAGMENT_SHADER)
+  )
+  const progFade = link(
+    compile(VS_QUAD, gl.VERTEX_SHADER),
+    compile(FS_FADE, gl.FRAGMENT_SHADER)
+  )
+  const progPresent = link(
+    compile(VS_QUAD, gl.VERTEX_SHADER),
+    compile(FS_PRESENT, gl.FRAGMENT_SHADER)
+  )
+
+  const aPos = gl.getAttribLocation(progParticle, 'a_pos')
+  const aSize = gl.getAttribLocation(progParticle, 'a_size')
+  const aColor = gl.getAttribLocation(progParticle, 'a_color')
+  const uViewport = gl.getUniformLocation(progParticle, 'u_viewport')
+  const uDprP = gl.getUniformLocation(progParticle, 'u_dpr')
+
+  const aQuadFade = gl.getAttribLocation(progFade, 'a_pos')
+  const uPrev = gl.getUniformLocation(progFade, 'u_prev')
+  const uFade = gl.getUniformLocation(progFade, 'u_fade')
+
+  const aQuadPresent = gl.getAttribLocation(progPresent, 'a_pos')
+  const uPresTex = gl.getUniformLocation(progPresent, 'u_tex')
+
+  const particleBuf = gl.createBuffer()!
+  const data = new Float32Array(COUNT * STRIDE)
+
+  const quadBuf = gl.createBuffer()!
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf)
+  gl.bufferData(gl.ARRAY_BUFFER,
+    new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
   let W = window.innerWidth
   let H = window.innerHeight
+  let pixW = Math.max(1, Math.floor(W * dpr))
+  let pixH = Math.max(1, Math.floor(H * dpr))
+
+  let fboA = makeFbo(gl, pixW, pixH)
+  let fboB = makeFbo(gl, pixW, pixH)
+
+  // ensure they start cleared
+  for (const f of [fboA, fboB]) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo)
+    gl.clearColor(5 / 255, 6 / 255, 18 / 255, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
 
   const stage: ParticleStage = {
     cx: W / 2,
@@ -89,11 +250,11 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     bind: 0,
     field: null
   }
+
   let scrollVel = 0
-  let visibility = 1       // 0 .. 1 — global alpha multiplier
-  let visCur = 1
-  let mouseX = -1e6
-  let mouseY = -1e6
+  let visibility = 1, visCur = 1
+  let bindCur = 0, scrollDriftX = 0
+  let mouseX = -1e6, mouseY = -1e6
 
   const particles: Particle[] = []
   for (let i = 0; i < COUNT; i++) {
@@ -104,57 +265,59 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       vy: (Math.random() - 0.5) * 0.6,
       hx: Math.random() * W,
       hy: Math.random() * H,
-      tx: 0,
-      ty: 0,
+      ltx: 0, lty: 0,
       hasTarget: 0,
-      bornAt: -Math.random() * 1000,
       hueSeed: Math.random(),
-      size: 0.6 + Math.random() * 1.4
+      size: 0.9 + Math.random() * 1.6
     })
   }
 
   const resize = () => {
     W = window.innerWidth
     H = window.innerHeight
-    canvas.width = Math.floor(W * dpr)
-    canvas.height = Math.floor(H * dpr)
+    pixW = Math.max(1, Math.floor(W * dpr))
+    pixH = Math.max(1, Math.floor(H * dpr))
+    canvas.width = pixW
+    canvas.height = pixH
     canvas.style.width = W + 'px'
     canvas.style.height = H + 'px'
-    ctx.scale(dpr, dpr)
-    // re-seed homes so the cloud refills the viewport
+    destroyFbo(gl, fboA); destroyFbo(gl, fboB)
+    fboA = makeFbo(gl, pixW, pixH)
+    fboB = makeFbo(gl, pixW, pixH)
+    for (const f of [fboA, fboB]) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo)
+      gl.clearColor(5 / 255, 6 / 255, 18 / 255, 1)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+    }
     for (const p of particles) {
       p.hx = Math.random() * W
       p.hy = Math.random() * H
     }
   }
-  resize()
   const ro = new ResizeObserver(resize)
   ro.observe(document.documentElement)
 
-  const onMove = (e: MouseEvent) => {
-    mouseX = e.clientX
-    mouseY = e.clientY
-  }
-  window.addEventListener('mousemove', onMove, { passive: true })
+  const onMove = (e: MouseEvent) => { mouseX = e.clientX; mouseY = e.clientY }
   const onLeave = () => { mouseX = -1e6; mouseY = -1e6 }
+  window.addEventListener('mousemove', onMove, { passive: true })
   window.addEventListener('mouseleave', onLeave, { passive: true })
 
-  // assign targets to a portion of particles based on bind ratio
-  const reassignTargets = () => {
+  // ---------- target assignment — ONLY on field identity change ----------
+  let lastFieldRef: TargetField | null = null
+
+  const assignLocalTargets = () => {
     const field = stage.field
     if (!field || field.points.length === 0) {
       for (const p of particles) p.hasTarget = 0
       return
     }
     const num = Math.floor(COUNT * 0.85)
-    const fieldOriginX = stage.cx - field.width / 2
-    const fieldOriginY = stage.cy - field.height / 2
     const total = field.points.length / 2
     for (let i = 0; i < particles.length; i++) {
       if (i < num) {
         const idx = Math.floor(Math.random() * total) * 2
-        particles[i].tx = fieldOriginX + field.points[idx]
-        particles[i].ty = fieldOriginY + field.points[idx + 1]
+        particles[i].ltx = field.points[idx]
+        particles[i].lty = field.points[idx + 1]
         particles[i].hasTarget = 1
       } else {
         particles[i].hasTarget = 0
@@ -162,91 +325,70 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     }
   }
 
-  let lastField: TargetField | null = null
-  let lastCx = stage.cx
-  let lastCy = stage.cy
-
-  // smoothing for bind & scroll
-  let bindCur = 0
-  let scrollDriftX = 0   // smoothed horizontal drift from scroll velocity
+  // ---------- main loop ----------
 
   let raf = 0
   let running = true
   const t0 = performance.now()
 
-  // curl-noise-ish: just two perpendicular sin fields. cheap.
   const flow = (x: number, y: number, t: number): [number, number] => {
     const a = 0.0035
-    const fx = Math.sin(y * a + t * 0.4) - Math.cos(x * 0.0026 + t * 0.3) * 0.6
-    const fy = -Math.cos(x * a + t * 0.35) + Math.sin(y * 0.0026 + t * 0.32) * 0.6
-    return [fx, fy]
+    return [
+      Math.sin(y * a + t * 0.4) - Math.cos(x * 0.0026 + t * 0.3) * 0.6,
+      -Math.cos(x * a + t * 0.35) + Math.sin(y * 0.0026 + t * 0.32) * 0.6
+    ]
   }
 
   const render = () => {
     if (!running) return
     const t = (performance.now() - t0) / 1000
 
-    // re-assign targets when stage changes (field or centre moved meaningfully)
-    if (
-      stage.field !== lastField ||
-      Math.abs(stage.cx - lastCx) > 4 ||
-      Math.abs(stage.cy - lastCy) > 4
-    ) {
-      lastField = stage.field
-      lastCx = stage.cx
-      lastCy = stage.cy
-      reassignTargets()
+    // reshuffle ONLY when the field changes identity
+    if (stage.field !== lastFieldRef) {
+      lastFieldRef = stage.field
+      assignLocalTargets()
     }
 
     bindCur += (stage.bind - bindCur) * 0.05
     scrollDriftX += (scrollVel * 0.18 - scrollDriftX) * 0.08
     visCur += (visibility - visCur) * 0.06
 
-    // soft trail: partial fade, not full clear → gives motion paths
-    // when visibility is low, fade more aggressively so old frames clear
-    const trailAlpha = 0.16 + (1 - visCur) * 0.4
-    ctx.globalCompositeOperation = 'source-over'
-    ctx.fillStyle = `rgba(5, 6, 18, ${trailAlpha})`
-    ctx.fillRect(0, 0, W, H)
+    const field = stage.field
+    const fox = field ? stage.cx - field.width / 2 : 0
+    const foy = field ? stage.cy - field.height / 2 : 0
 
-    ctx.globalCompositeOperation = 'lighter'
-
+    // ===== SIM + WRITE BUFFER =====
+    let o = 0
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i]
       const [fx, fy] = flow(p.x, p.y, t)
 
+      // resolved absolute target from local coords + current field origin
+      const atx = fox + p.ltx
+      const aty = foy + p.lty
+
       let ax: number, ay: number
-      if (p.hasTarget && bindCur > 0.02) {
-        // tighter pull when bind is near 1 — text gets crisp
-        const dx = p.tx - p.x
-        const dy = p.ty - p.y
+      if (p.hasTarget && field && bindCur > 0.02) {
+        const dx = atx - p.x
+        const dy = aty - p.y
         const stiff = 0.04 + bindCur * 0.025
-        const targetForceX = dx * stiff
-        const targetForceY = dy * stiff
-        ax = targetForceX * bindCur + fx * (1 - bindCur) * 0.4
-        ay = targetForceY * bindCur + fy * (1 - bindCur) * 0.4
+        ax = dx * stiff * bindCur + fx * (1 - bindCur) * 0.4
+        ay = dy * stiff * bindCur + fy * (1 - bindCur) * 0.4
       } else {
-        // ambient drift around home
         const hx = (p.hx - p.x) * 0.0015
         const hy = (p.hy - p.y) * 0.0015
         ax = fx * 0.5 + hx
         ay = fy * 0.5 + hy
       }
 
-      // scroll-driven lateral wind
       ax += scrollDriftX * 0.4
 
-      // mouse interaction:
-      //   • wandering particles → attracted (gentle suck)
-      //   • bound particles near cursor → repulsed (cursor pushes letters
-      //     apart — gives a tangible "sand-on-table" feel)
       const mdx = mouseX - p.x
       const mdy = mouseY - p.y
       const m2 = mdx * mdx + mdy * mdy
       if (m2 < 22000) {
-        const inv = 1.0 / (m2 + 60)
+        const inv = 1 / (m2 + 60)
         if (p.hasTarget && bindCur > 0.5) {
-          // strong repulsion close, decays with distance
           ax -= mdx * inv * 65
           ay -= mdy * inv * 65
         } else {
@@ -260,37 +402,87 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       p.x += p.vx
       p.y += p.vy
 
-      // wrap horizontally (so scroll wind doesn't drain the field)
       if (p.x < -30) p.x = W + 30
       if (p.x > W + 30) p.x = -30
       if (p.y < -30) p.y = H + 30
       if (p.y > H + 30) p.y = -30
 
-      // colour + size
+      // colour + render attributes
       const [r, g, b] = pickHue(p.hueSeed)
-
-      // converged particles glow brighter
-      let energy = 0.40
-      let renderSize = p.size
-      if (p.hasTarget) {
-        const dx = p.tx - p.x
-        const dy = p.ty - p.y
-        const d2 = dx * dx + dy * dy
-        const closeness = Math.exp(-d2 * 0.0015)  // 1 at d=0
+      let energy = 0.4
+      let drawSize = p.size
+      if (p.hasTarget && field) {
+        const ddx = atx - p.x
+        const ddy = aty - p.y
+        const d2 = ddx * ddx + ddy * ddy
+        const closeness = Math.exp(-d2 * 0.0015)
         energy = 0.42 + 0.62 * closeness * bindCur
-        // locked-in particles render slightly larger for legibility
-        if (closeness > 0.8 && bindCur > 0.85) {
-          renderSize = p.size * 1.25
-        }
+        if (closeness > 0.8 && bindCur > 0.85) drawSize = p.size * 1.3
       }
+      const alpha = Math.min(0.95, energy) * visCur
 
-      const a = Math.min(0.95, energy) * visCur
-      if (a < 0.01) continue
-      ctx.fillStyle = `rgba(${r},${g},${b},${a})`
-      ctx.beginPath()
-      ctx.arc(p.x, p.y, renderSize, 0, TWO_PI)
-      ctx.fill()
+      data[o++] = p.x
+      data[o++] = p.y
+      data[o++] = alpha < 0.02 ? 0 : drawSize * 6
+      data[o++] = r / 255
+      data[o++] = g / 255
+      data[o++] = b / 255
+      data[o++] = alpha < 0.02 ? 0 : alpha
     }
+
+    // ===== DRAW INTO FBO_A =====
+
+    // bind a (target), set viewport
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboA.fbo)
+    gl.viewport(0, 0, pixW, pixH)
+
+    // 1. blit b → a with multiplicative fade
+    gl.useProgram(progFade)
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf)
+    gl.enableVertexAttribArray(aQuadFade)
+    gl.vertexAttribPointer(aQuadFade, 2, gl.FLOAT, false, 0, 0)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, fboB.tex)
+    gl.uniform1i(uPrev, 0)
+    // higher fade during scroll velocity bursts so trails don't smear into mush
+    const fadeMul = 0.86 - Math.min(0.18, Math.abs(scrollVel) * 0.004)
+    gl.uniform1f(uFade, fadeMul)
+    gl.disable(gl.BLEND)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+
+    // 2. draw particles on top, additively
+    gl.useProgram(progParticle)
+    gl.bindBuffer(gl.ARRAY_BUFFER, particleBuf)
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
+    gl.enableVertexAttribArray(aPos)
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, STRIDE * 4, 0)
+    gl.enableVertexAttribArray(aSize)
+    gl.vertexAttribPointer(aSize, 1, gl.FLOAT, false, STRIDE * 4, 8)
+    gl.enableVertexAttribArray(aColor)
+    gl.vertexAttribPointer(aColor, 4, gl.FLOAT, false, STRIDE * 4, 12)
+    gl.uniform2f(uViewport, W, H)
+    gl.uniform1f(uDprP, dpr)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
+    gl.drawArrays(gl.POINTS, 0, COUNT)
+
+    // ===== PRESENT FBO_A → SCREEN =====
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, pixW, pixH)
+    gl.useProgram(progPresent)
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf)
+    gl.enableVertexAttribArray(aQuadPresent)
+    gl.vertexAttribPointer(aQuadPresent, 2, gl.FLOAT, false, 0, 0)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, fboA.tex)
+    gl.uniform1i(uPresTex, 0)
+    gl.disable(gl.BLEND)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+
+    // ===== SWAP =====
+    const tmp = fboA
+    fboA = fboB
+    fboB = tmp
 
     raf = requestAnimationFrame(render)
   }
@@ -311,6 +503,12 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       ro.disconnect()
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseleave', onLeave)
+      destroyFbo(gl, fboA); destroyFbo(gl, fboB)
+      gl.deleteProgram(progParticle)
+      gl.deleteProgram(progFade)
+      gl.deleteProgram(progPresent)
+      gl.deleteBuffer(particleBuf)
+      gl.deleteBuffer(quadBuf)
     }
   }
 }
