@@ -19,7 +19,7 @@
 
 import type { TargetField } from './textTargets'
 
-const COUNT = 3500
+const COUNT = 5200
 const STRIDE = 7   // x, y, size, r, g, b, a — interleaved
 
 interface Particle {
@@ -349,9 +349,18 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       assignLocalTargets()
     }
 
-    bindCur += (stage.bind - bindCur) * 0.05
+    // adaptive bind decay: drop fast when scrolling away
+    const bindSmooth = stage.bind < bindCur
+      ? 0.14 + Math.min(0.25, Math.abs(scrollVel) * 0.012)
+      : 0.07
+    const prevBind = bindCur
+    bindCur += (stage.bind - bindCur) * bindSmooth
     scrollDriftX += (scrollVel * 0.18 - scrollDriftX) * 0.08
     visCur += (visibility - visCur) * 0.06
+
+    // ejection: when bind crashes from high → low, kick still-clustered
+    // particles outward so the text shape doesn't ghost in the FBO
+    const ejecting = prevBind > 0.5 && bindCur < 0.3
 
     const field = stage.field
     const fox = field ? stage.cx - field.width / 2 : 0
@@ -395,6 +404,16 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
           ax += mdx * inv * 22
           ay += mdy * inv * 22
         }
+      }
+
+      // bind-drop kick: push the particle radially away from its (now-stale)
+      // target so the previous text silhouette stops lingering in the FBO
+      if (ejecting && p.hasTarget && field) {
+        const ex = p.x - atx
+        const ey = p.y - aty
+        const er = Math.sqrt(ex * ex + ey * ey) + 0.001
+        p.vx += (ex / er) * 2.4
+        p.vy += (ey / er) * 2.4
       }
 
       p.vx = p.vx * 0.92 + ax
@@ -444,8 +463,11 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, fboB.tex)
     gl.uniform1i(uPrev, 0)
-    // higher fade during scroll velocity bursts so trails don't smear into mush
-    const fadeMul = 0.86 - Math.min(0.18, Math.abs(scrollVel) * 0.004)
+    // aggressive fade during scroll AND during bind transitions —
+    // either condition clears stale text silhouettes within a few frames
+    const scrollFade = Math.min(0.5, Math.abs(scrollVel) * 0.012)
+    const transFade  = Math.abs(stage.bind - bindCur) * 0.6
+    const fadeMul = Math.max(0.35, 0.84 - scrollFade - transFade)
     gl.uniform1f(uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
