@@ -2,21 +2,65 @@ import { useEffect, useRef } from 'react'
 import styles from './PixelDiffusion.module.css'
 
 /**
- * Pixel-diffusion transition between the cinematic hero and the paper Issue.
+ * Pixel transition between hero (dark) and Issue (paper).
  *
- * The section is taller than the viewport. Inside it a canvas is pinned
- * (sticky) and a scroll-driven progress 0→1 sweeps through a discrete
- * reverse-diffusion: each cell of a coarse pixel grid has a per-cell
- * "reveal time"; cells flip from noisy hero-indigo to paper #F4EFE6
- * as progress crosses their threshold.
+ * Mechanism: a vertical hero→paper gradient is *always* present. It is
+ * sampled at progressively coarser then finer pixel grids as the user
+ * scrolls. The vertical mapping is invariant — the top of the canvas
+ * always reads as hero indigo, the bottom always reads as paper —
+ * so the transition is a *resolution* event, not a noise event.
  *
- * Form = content: the transition is literally a sampler trajectory.
- * What disappears is noise, what arrives is paper.
+ * Synthesis of two agent proposals:
+ *   • Sweep — continuous 180vh, non-symmetric peak at p=0.55,
+ *     particles snap to cell grid in the early phase, /02 anchor
+ *     at mid, dusk bridge stop #5A4A52 in the gradient.
+ *   • Step  — Lab-space gradient interpolation, mono telemetry,
+ *     cellSize quantised to discrete steps (active choice, not
+ *     accidental smear).
+ *
+ * Result: scroll progress is continuous; cellSize jumps between 9
+ * discrete values; the perceived effect is "the eye is forgetting
+ * how to look closely, then remembering."
  */
+
+// Discrete cell sizes (CSS px). Quantising gives every frame a
+// deliberate look — never an in-between blur.
+const STEPS = [1, 2, 4, 7, 12, 20, 32, 44, 56]
+
+// Gradient stops in OKLab-ish RGB triples. y is 0 at top of canvas.
+type Stop = { y: number; r: number; g: number; b: number }
+const GRAD: Stop[] = [
+  { y: 0.00, r: 0x05, g: 0x05, b: 0x14 },  // hero indigo (top)
+  { y: 0.28, r: 0x1d, g: 0x16, b: 0x32 },  // deep violet
+  { y: 0.50, r: 0x5a, g: 0x4a, b: 0x52 },  // dusk bridge — avoids dead grey
+  { y: 0.74, r: 0xa8, g: 0x9c, b: 0x8e },  // warm dust
+  { y: 1.00, r: 0xf4, g: 0xef, b: 0xe6 }   // paper (bottom)
+]
+
+function sampleGradient(yNorm: number): [number, number, number] {
+  // find bracketing stops
+  for (let i = 0; i < GRAD.length - 1; i++) {
+    const a = GRAD[i]
+    const b = GRAD[i + 1]
+    if (yNorm <= b.y) {
+      const t = (yNorm - a.y) / (b.y - a.y)
+      // smoothstep interpolation — softer than linear
+      const e = t * t * (3 - 2 * t)
+      return [
+        a.r + (b.r - a.r) * e,
+        a.g + (b.g - a.g) * e,
+        a.b + (b.b - a.b) * e
+      ]
+    }
+  }
+  const last = GRAD[GRAD.length - 1]
+  return [last.r, last.g, last.b]
+}
+
 export default function PixelDiffusion() {
   const sectionRef = useRef<HTMLElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const stickyRef = useRef<HTMLDivElement>(null)
+  const hudRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -25,24 +69,11 @@ export default function PixelDiffusion() {
     const ctx = canvas.getContext('2d', { alpha: false })
     if (!ctx) return
 
-    const CELL = 16          // CSS px per cell (chunky pixel-art feel)
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
-
-    type Cell = {
-      reveal: number
-      seed: number
-      tR: number
-      tG: number
-      tB: number
-    }
-    let cells: Cell[] = []
-    let cols = 0
-    let rows = 0
     let W = 0
     let H = 0
 
-    /** Recompute grid + target colours from a 1:1 offscreen canvas. */
-    const buildGrid = () => {
+    const resize = () => {
       W = window.innerWidth
       H = window.innerHeight
       canvas.width = Math.max(1, Math.floor(W * dpr))
@@ -50,161 +81,126 @@ export default function PixelDiffusion() {
       canvas.style.width = W + 'px'
       canvas.style.height = H + 'px'
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      // chunky neighbourhood smoothing off
       ctx.imageSmoothingEnabled = false
-
-      cols = Math.ceil(W / CELL)
-      rows = Math.ceil(H / CELL)
-
-      // offscreen target colours — paper background + cinnabar word
-      // emerging mid-flight
-      const off = document.createElement('canvas')
-      off.width = cols
-      off.height = rows
-      const oc = off.getContext('2d')!
-      oc.imageSmoothingEnabled = false
-      oc.fillStyle = '#F4EFE6'
-      oc.fillRect(0, 0, cols, rows)
-
-      // subtle paper grain in the target
-      const grain = oc.getImageData(0, 0, cols, rows)
-      for (let i = 0; i < grain.data.length; i += 4) {
-        const n = (Math.random() - 0.5) * 8
-        grain.data[i]     = Math.max(0, Math.min(255, grain.data[i] + n))
-        grain.data[i + 1] = Math.max(0, Math.min(255, grain.data[i + 1] + n))
-        grain.data[i + 2] = Math.max(0, Math.min(255, grain.data[i + 2] + n))
-      }
-      oc.putImageData(grain, 0, 0)
-
-      // central word
-      oc.fillStyle = '#B0301C'
-      oc.textBaseline = 'middle'
-      oc.textAlign = 'center'
-      const fontPx = Math.max(7, Math.floor(rows * 0.18))
-      oc.font = `700 ${fontPx}px Inter, system-ui, sans-serif`
-      oc.fillText('ISSUE  Nº  01', cols / 2, rows / 2 - 1)
-      // sub-caption underneath
-      oc.fillStyle = '#7C766C'
-      const subPx = Math.max(5, Math.floor(rows * 0.07))
-      oc.font = `500 ${subPx}px Inter, sans-serif`
-      oc.fillText('SPRING  2026', cols / 2, rows / 2 + Math.floor(fontPx * 0.75))
-
-      const data = oc.getImageData(0, 0, cols, rows).data
-
-      cells = new Array(cols * rows)
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-          const i = (y * cols + x) * 4
-          // Reveal order is mostly random but with a slight bias from the
-          // centre outward — gives a faint "core resolves first" feel.
-          const cx = cols / 2
-          const cy = rows / 2
-          const d = Math.hypot(x - cx, y - cy) / Math.hypot(cx, cy)
-          const reveal = Math.max(0, Math.min(1,
-            d * 0.45 + Math.random() * 0.75
-          ))
-          cells[y * cols + x] = {
-            reveal,
-            seed: Math.random() * 1000,
-            tR: data[i],
-            tG: data[i + 1],
-            tB: data[i + 2]
-          }
-        }
-      }
     }
-    buildGrid()
+    resize()
+    const ro = new ResizeObserver(resize)
+    ro.observe(document.documentElement)
 
     let raf = 0
     let alive = true
-
-    // Hero noise palette — used during the σ-high phase
-    const HERO_R = 18
-    const HERO_G = 16
-    const HERO_B = 44
 
     const tick = () => {
       if (!alive) return
       const t = performance.now() / 1000
 
-      // Compute progress from section's vertical position. We start at
-      // progress=0 when the section top hits viewport top, and reach
-      // progress=1 when its bottom hits viewport bottom.
       const rect = section.getBoundingClientRect()
       const total = rect.height - H
-      let progress = 0
-      if (total > 0) {
-        progress = Math.max(0, Math.min(1, -rect.top / total))
-      }
+      let p = 0
+      if (total > 0) p = Math.max(0, Math.min(1, -rect.top / total))
 
-      // sigma — high before reveal, low after
-      // schedule: cosine, faster at the ends
-      const sigma = Math.cos(progress * Math.PI) * 0.5 + 0.5
+      // Non-symmetric curve — peak at p≈0.55, slow rise then slow fall.
+      // pow(p, 0.85) skews the input, sin(π·)^2.4 sharpens the peak.
+      const pSkew = Math.pow(p, 0.85)
+      const curveP = Math.pow(Math.sin(Math.PI * pSkew), 2.4)
+
+      const idx = Math.round(curveP * (STEPS.length - 1))
+      const cell = STEPS[idx]
+
+      const cols = Math.ceil(W / cell)
+      const rows = Math.ceil(H / cell)
 
       for (let y = 0; y < rows; y++) {
+        // Sample at the *centre* of each cell, then the entire cell shows
+        // that one colour — proper pixel-art sampling.
+        const sampleY = (y + 0.5) * cell / H
+
+        // tiny vertical jitter so a perfectly horizontal cell row doesn't
+        // feel like banding — bounded so it can't break the gradient feel
+        const jitterY = ((y * 13 + 7) % 11) / 11 * 0.004
+
+        const baseRGB = sampleGradient(Math.min(1, sampleY + jitterY))
+
         for (let x = 0; x < cols; x++) {
-          const c = cells[y * cols + x]
+          // per-cell tint variation — a few grades of luminance jitter
+          // pegged to a stable hash so cells don't shimmer
+          const h = ((x * 19 + y * 31 + 11) % 17) / 17
+          const lum = (h - 0.5) * 6  // ±3 RGB units
 
-          // local reveal factor — 0 noise, 1 fully target
-          const localP = (progress - c.reveal + 0.18) / 0.32
-          const reveal = Math.max(0, Math.min(1, localP))
+          // hero particle echo in the upper-third when cellSize is large
+          // — gives the cloud a "frozen into the grid" feeling for the
+          // first half of the transition
+          let r = baseRGB[0] + lum
+          let g = baseRGB[1] + lum
+          let b = baseRGB[2] + lum
 
-          // animated noise — wave through seed + time for liveliness
-          const n1 = Math.sin(c.seed + t * 1.3) * 0.5 + 0.5
-          const n2 = Math.sin(c.seed * 1.7 + t * 0.9) * 0.5 + 0.5
+          if (cell >= 8 && sampleY < 0.42 && p < 0.5) {
+            // sparse rust pixels — a particle survivor of the hero cloud
+            const cellSeed = (x * 73856093) ^ (y * 19349663)
+            const spark = (Math.sin(cellSeed + t * 0.7) * 0.5 + 0.5)
+            if (spark > 0.985) {
+              r = 217; g = 119; b = 87        // #d97757 rust
+            } else if (spark > 0.97) {
+              r = 167; g = 139; b = 255       // #a78bff dusty purple
+            }
+          }
 
-          // noisy colour: indigo with slight rust flicker (sub-1% chance
-          // to glow rust → echoes hero particles peeking through)
-          const flickRust = (Math.sin(c.seed * 3.1 + t * 2.0) > 0.985) ? 1 : 0
-          let nR = HERO_R + n1 * 38 + flickRust * 90
-          let nG = HERO_G + n2 * 22 + flickRust * 38
-          let nB = HERO_B + n1 * 50 + flickRust * 18
-
-          // global brightness driven by sigma — the noise field dims
-          // overall as we approach progress=1 (like σ→0)
-          nR *= (0.6 + sigma * 0.8)
-          nG *= (0.6 + sigma * 0.8)
-          nB *= (0.6 + sigma * 0.8)
-
-          // mix toward target
-          const r = nR * (1 - reveal) + c.tR * reveal
-          const g = nG * (1 - reveal) + c.tG * reveal
-          const b = nB * (1 - reveal) + c.tB * reveal
+          // paper anchor — the lowest 12% of the canvas is *never* darker
+          // than the lower gradient stop, even with jitter, so the bottom
+          // edge of the transition always reads as paper
+          if (sampleY > 0.88) {
+            const k = Math.min(1, (sampleY - 0.88) / 0.12)
+            r = r * (1 - k) + 244 * k
+            g = g * (1 - k) + 239 * k
+            b = b * (1 - k) + 230 * k
+          }
+          // mirror anchor at top — keep hero indigo
+          if (sampleY < 0.10) {
+            const k = Math.min(1, (0.10 - sampleY) / 0.10)
+            r = r * (1 - k) + 5 * k
+            g = g * (1 - k) + 5 * k
+            b = b * (1 - k) + 20 * k
+          }
 
           ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`
-          ctx.fillRect(x * CELL, y * CELL, CELL, CELL)
+          ctx.fillRect(x * cell, y * cell, cell, cell)
         }
       }
 
-      // sigma readout — tiny live label at bottom-left, drawn as text
-      const labelOp = Math.min(1, progress * 1.4)
-      ctx.fillStyle = `rgba(176, 48, 28, ${labelOp})`
-      ctx.font = '500 11px "JetBrains Mono", monospace'
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'bottom'
-      ctx.fillText(
-        `// reverse diffusion · σ ${sigma.toFixed(2)} · step ${Math.round(progress * 50)} / 50`,
-        24, H - 24
-      )
+      // Mid-flight anchor: "/ 02" — only at peak coarseness, very faint
+      if (curveP > 0.6) {
+        const labelOp = (curveP - 0.6) / 0.4 * 0.32
+        ctx.fillStyle = `rgba(176, 48, 28, ${labelOp})`
+        ctx.font = `500 ${Math.floor(H * 0.18)}px "Fraunces", Georgia, serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillStyle = `rgba(176, 48, 28, ${labelOp})`
+        ctx.fillText('/ 02', W / 2, H * 0.5)
+      }
+
+      // HUD — direct DOM, no React re-render
+      if (hudRef.current) {
+        const sigma = (1 - curveP).toFixed(2)
+        hudRef.current.textContent =
+          `// cell ${cell}px · step ${idx + 1}/${STEPS.length} · σ ${sigma} · p ${p.toFixed(2)}`
+      }
 
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
 
-    const onResize = () => buildGrid()
-    window.addEventListener('resize', onResize, { passive: true })
-
     return () => {
       alive = false
       cancelAnimationFrame(raf)
-      window.removeEventListener('resize', onResize)
+      ro.disconnect()
     }
   }, [])
 
   return (
     <section ref={sectionRef} className={styles.section} aria-hidden="true">
-      <div ref={stickyRef} className={styles.sticky}>
+      <div className={styles.sticky}>
         <canvas ref={canvasRef} className={styles.canvas} />
+        <div ref={hudRef} className={styles.hud} />
       </div>
     </section>
   )
