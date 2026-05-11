@@ -56,6 +56,19 @@ export default function Hero() {
       } else {
         bind = 1
       }
+
+      // scroll-aware kill: as soon as the user starts to scroll, bind
+      // crashes proportionally. By the time they've scrolled 30% of
+      // viewport height bind is 0 — particles release, FBO clears,
+      // no laddered ghost in the transition zone.
+      const scrolled = window.scrollY
+      const killStart = window.innerHeight * 0.05
+      const killEnd   = window.innerHeight * 0.30
+      const killProg = Math.max(0, Math.min(1,
+        (scrolled - killStart) / (killEnd - killStart)
+      ))
+      bind *= (1 - killProg)
+
       bindRef.current = bind
 
       // direct-DOM step counter — bypass React

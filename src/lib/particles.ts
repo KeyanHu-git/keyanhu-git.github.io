@@ -381,8 +381,10 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
         const dx = atx - p.x
         const dy = aty - p.y
         const stiff = 0.04 + bindCur * 0.025
-        ax = dx * stiff * bindCur + fx * (1 - bindCur) * 0.4
-        ay = dy * stiff * bindCur + fy * (1 - bindCur) * 0.4
+        // when nearly bound, sharply damp drift to suppress orbit-trails
+        const driftBlend = (1 - bindCur) * (1 - bindCur) * 0.4
+        ax = dx * stiff * bindCur + fx * driftBlend
+        ay = dy * stiff * bindCur + fy * driftBlend
       } else {
         const hx = (p.hx - p.x) * 0.0015
         const hy = (p.hy - p.y) * 0.0015
@@ -412,12 +414,17 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
         const ex = p.x - atx
         const ey = p.y - aty
         const er = Math.sqrt(ex * ex + ey * ey) + 0.001
-        p.vx += (ex / er) * 2.4
-        p.vy += (ey / er) * 2.4
+        p.vx += (ex / er) * 5.0
+        p.vy += (ey / er) * 5.0
       }
 
-      p.vx = p.vx * 0.92 + ax
-      p.vy = p.vy * 0.92 + ay
+      // damping increases sharply with bind — fully-bound particles
+      // freeze near their target instead of orbiting, killing trail lines
+      const damp = p.hasTarget && bindCur > 0.5
+        ? 0.92 - (bindCur - 0.5) * 0.5   // 0.92 at 0.5 → 0.67 at 1.0
+        : 0.92
+      p.vx = p.vx * damp + ax
+      p.vy = p.vy * damp + ay
       p.x += p.vx
       p.y += p.vy
 
@@ -463,30 +470,38 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, fboB.tex)
     gl.uniform1i(uPrev, 0)
-    // aggressive fade during scroll AND during bind transitions —
-    // either condition clears stale text silhouettes within a few frames
+    // aggressive fade during scroll, bind transitions, or when overall
+    // visibility is dropping — these are exactly the moments where stale
+    // text silhouettes accumulate in the FBO as laddered ghosts.
     const scrollFade = Math.min(0.5, Math.abs(scrollVel) * 0.012)
-    const transFade  = Math.abs(stage.bind - bindCur) * 0.6
-    const fadeMul = Math.max(0.35, 0.84 - scrollFade - transFade)
+    const transFade  = Math.abs(stage.bind - bindCur) * 0.8
+    const visFade    = Math.max(0, (0.85 - visCur)) * 0.7
+    const fadeMul = Math.max(0.18, 0.84 - scrollFade - transFade - visFade)
     gl.uniform1f(uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
 
-    // 2. draw particles on top, additively
-    gl.useProgram(progParticle)
-    gl.bindBuffer(gl.ARRAY_BUFFER, particleBuf)
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
-    gl.enableVertexAttribArray(aPos)
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, STRIDE * 4, 0)
-    gl.enableVertexAttribArray(aSize)
-    gl.vertexAttribPointer(aSize, 1, gl.FLOAT, false, STRIDE * 4, 8)
-    gl.enableVertexAttribArray(aColor)
-    gl.vertexAttribPointer(aColor, 4, gl.FLOAT, false, STRIDE * 4, 12)
-    gl.uniform2f(uViewport, W, H)
-    gl.uniform1f(uDprP, dpr)
-    gl.enable(gl.BLEND)
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
-    gl.drawArrays(gl.POINTS, 0, COUNT)
+    // 2. draw particles on top, additively — but skip entirely when
+    // the cloud is essentially invisible. This guarantees that when the
+    // user scrolls into the Issue, the canvas resolves to pure FBO
+    // decay (i.e. fades to black within ~10 frames) instead of
+    // continuing to splat new particles each frame.
+    if (visCur > 0.06) {
+      gl.useProgram(progParticle)
+      gl.bindBuffer(gl.ARRAY_BUFFER, particleBuf)
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
+      gl.enableVertexAttribArray(aPos)
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, STRIDE * 4, 0)
+      gl.enableVertexAttribArray(aSize)
+      gl.vertexAttribPointer(aSize, 1, gl.FLOAT, false, STRIDE * 4, 8)
+      gl.enableVertexAttribArray(aColor)
+      gl.vertexAttribPointer(aColor, 4, gl.FLOAT, false, STRIDE * 4, 12)
+      gl.uniform2f(uViewport, W, H)
+      gl.uniform1f(uDprP, dpr)
+      gl.enable(gl.BLEND)
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
+      gl.drawArrays(gl.POINTS, 0, COUNT)
+    }
 
     // ===== PRESENT FBO_A → SCREEN =====
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)

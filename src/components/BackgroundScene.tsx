@@ -46,16 +46,19 @@ export default function BackgroundScene() {
     }
   }, [])
 
-  // scroll-driven backdrop + canvas fade — particles vanish once we leave the hero
+  // scroll-driven backdrop + canvas fade — particles vanish once we leave
+  // the hero. Steeper curve than before: fully out by 45% of viewport.
   useEffect(() => {
     const onScroll = () => {
       const y = window.scrollY
       const h = window.innerHeight
-      // 1 over hero, 0 by 80% of the way through it
-      const vis = Math.max(0, Math.min(1, 1 - (y - h * 0.2) / (h * 0.6)))
+      const vis = Math.max(0, Math.min(1, 1 - (y - h * 0.05) / (h * 0.40)))
       useSceneStore.getState().handle?.setVisibility(vis)
       if (wrapRef.current) {
-        wrapRef.current.style.opacity = String(vis)
+        // wrap opacity reaches 0 a touch later than the particles so the
+        // backdrop can soak up any residual FBO glow
+        const wrapOp = Math.max(0, Math.min(1, 1 - (y - h * 0.08) / (h * 0.55)))
+        wrapRef.current.style.opacity = String(wrapOp)
       }
     }
     onScroll()
