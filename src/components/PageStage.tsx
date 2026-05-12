@@ -1,34 +1,22 @@
-import { useEffect, useState } from 'react'
-import { pageController, type PageState } from '../lib/pageController'
+import { pageController } from '../lib/pageController'
+import { useStore } from '../lib/useStore'
 import { PAGES, type PageDef } from '../lib/pages'
 import styles from './PageStage.module.css'
 
 /**
  * The HTML overlay that lives on top of the particle canvas.
  *
- * It holds:
- *   • A centred anchor at 42% viewport height — *only* a layout
- *     reference; the giant word is rendered by particles. We render
- *     a screen-reader h1 for accessibility.
- *   • The subtitle / meta / links of the active page (below the
- *     anchor). These fade out during the release phase and fade in
- *     during settling, so the page's text reads as a single
- *     coordinated breath with the particles.
+ * Holds the screen-reader title (for SEO + a11y; the visible giant
+ * word is painted by particles), and the small subtitle / meta /
+ * links of the active page. Text fades on the release+settle clock
+ * so the page's HTML reads as one coordinated breath with the cloud.
  */
 export default function PageStage() {
-  const [state, setState] = useState<PageState>(pageController.getState())
-
-  useEffect(() => {
-    const unsub = pageController.subscribe(setState)
-    return () => { unsub() }
-  }, [])
-
+  const state = useStore(pageController.store)
   const def: PageDef = PAGES.find((p) => p.id === state.currentId)!
 
-  // overlay opacity: full when idle, dipping during release, recovering
-  // during settling — synced with the particle bind ramp.
   let textOpacity = 1
-  if (state.phase === 'release') textOpacity = 1 - state.phaseProgress
+  if (state.phase === 'release')      textOpacity = 1 - state.phaseProgress
   else if (state.phase === 'settling') textOpacity = state.phaseProgress
 
   return (

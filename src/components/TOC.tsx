@@ -1,21 +1,16 @@
-import { useEffect, useState } from 'react'
-import { pageController, type PageState } from '../lib/pageController'
+import { pageController } from '../lib/pageController'
+import { useStore } from '../lib/useStore'
 import { PAGES } from '../lib/pages'
 import styles from './TOC.module.css'
 
 /**
- * Right-edge table of contents. Visible at all times, low-strength so
- * the central particle word always wins the eye; cinnabar dot + label
- * marks the active page; clicking an entry triggers a flow transition.
+ * Right-edge table of contents. Visible at all times; cinnabar dot +
+ * label marks the active page; dusty-purple pulse marks the pending
+ * target during a transition. Clicking an entry triggers a flow
+ * transition through the page controller.
  */
 export default function TOC() {
-  const [state, setState] = useState<PageState>(pageController.getState())
-
-  useEffect(() => {
-    const unsub = pageController.subscribe(setState)
-    return () => { unsub() }
-  }, [])
-
+  const state = useStore(pageController.store)
   const transitioning = state.phase !== 'idle'
 
   return (

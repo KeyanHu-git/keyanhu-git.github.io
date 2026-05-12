@@ -1,78 +1,86 @@
 /**
- * Page controller — single tiny event bus + state for the page flow.
- *
- * Components subscribe to the controller; whoever wants to read the
- * current page id calls `getPage()`; whoever wants to switch calls
- * `goTo(id)`. The controller also exposes a `transitionProgress`
- * 0→1 that React can pull at any frame to animate things alongside
- * the particle field.
+ * Page controller — owns the single page state machine for the whole
+ * site. Components subscribe through the embedded `tinyStore` to get
+ * React-friendly updates; whoever wants to switch pages calls one of
+ * `goTo / next / prev`.
  *
  * Transition phases:
  *   • idle      — no transition in flight; bind = 1
- *   • release   — bind has been forced to 0; particles drift away from
- *                 their old word; lasts `RELEASE_MS` (modulated by
- *                 scroll speed)
- *   • settling  — new field committed; bind ramps 0 → 1
+ *   • release   — bind ramps 1 → 0 over RELEASE_MS, particles drift
+ *                 away from the outgoing word
+ *   • settling  — incoming field committed; bind ramps 0 → 1 over
+ *                 SETTLE_MS, particles converge to the new word
+ *
+ * Phase durations are divided by `speedMultiplier`, set on each goTo
+ * (a fast wheel flick yields a snappier transition than a slow drag).
  */
 
 import { PAGES, nextPageId, type PageId } from './pages'
+import { tinyStore } from './tinyStore'
 
 type Phase = 'idle' | 'release' | 'settling'
 
-interface State {
+export interface PageState {
   currentId: PageId
   pendingId: PageId | null
   phase: Phase
   /** 0 → 1 progress through the current phase */
   phaseProgress: number
-  /** 1 = normal, >1 = sped up by fast scroll */
+  /** Clamped to [0.7, 2.6]; >1 speeds up phase durations. */
   speedMultiplier: number
 }
-
-type Listener = (s: State) => void
 
 const RELEASE_MS_BASE = 380
 const SETTLE_MS_BASE = 520
 
-let raf = 0
-let phaseT0 = 0
-
-const state: State = {
+const store = tinyStore<PageState>({
   currentId: PAGES[0].id,
   pendingId: null,
   phase: 'idle',
   phaseProgress: 0,
   speedMultiplier: 1
-}
+})
 
-const listeners = new Set<Listener>()
-function emit() { for (const l of listeners) l(state) }
+let raf = 0
+let phaseT0 = 0
+
+function commit(next: Partial<PageState>) {
+  store.setState({ ...store.getState(), ...next })
+}
 
 function tick() {
   const now = performance.now()
+  const s = store.getState()
 
-  if (state.phase === 'release') {
-    const dur = RELEASE_MS_BASE / Math.max(1, state.speedMultiplier)
-    state.phaseProgress = Math.min(1, (now - phaseT0) / dur)
-    if (state.phaseProgress >= 1) {
+  if (s.phase === 'release') {
+    const dur = RELEASE_MS_BASE / Math.max(1, s.speedMultiplier)
+    const progress = Math.min(1, (now - phaseT0) / dur)
+    if (progress >= 1) {
       // commit the switch
-      if (state.pendingId) state.currentId = state.pendingId
-      state.pendingId = null
-      state.phase = 'settling'
-      state.phaseProgress = 0
       phaseT0 = now
+      commit({
+        currentId: s.pendingId ?? s.currentId,
+        pendingId: null,
+        phase: 'settling',
+        phaseProgress: 0
+      })
+    } else {
+      commit({ phaseProgress: progress })
     }
-  } else if (state.phase === 'settling') {
-    const dur = SETTLE_MS_BASE / Math.max(1, state.speedMultiplier)
-    state.phaseProgress = Math.min(1, (now - phaseT0) / dur)
-    if (state.phaseProgress >= 1) {
-      state.phase = 'idle'
-      state.phaseProgress = 1
-      state.speedMultiplier = 1
+  } else if (s.phase === 'settling') {
+    const dur = SETTLE_MS_BASE / Math.max(1, s.speedMultiplier)
+    const progress = Math.min(1, (now - phaseT0) / dur)
+    if (progress >= 1) {
+      commit({
+        phase: 'idle',
+        phaseProgress: 1,
+        speedMultiplier: 1
+      })
+    } else {
+      commit({ phaseProgress: progress })
     }
   }
 
-  emit()
   raf = requestAnimationFrame(tick)
 }
 
@@ -86,31 +94,29 @@ export const pageController = {
   dispose() {
     if (raf) { cancelAnimationFrame(raf); raf = 0 }
   },
-  getState(): Readonly<State> { return state },
-  subscribe(l: Listener) {
-    listeners.add(l)
-    l(state)
-    return () => listeners.delete(l)
-  },
-  goTo(id: PageId, opts: { speed?: number } = {}) {
-    if (state.phase !== 'idle' || id === state.currentId) return
-    state.pendingId = id
-    state.phase = 'release'
-    state.phaseProgress = 0
-    // single source of truth for the speed clamp — wheel handler upstream
-    // can pass anything (e.g. |deltaY|/60) and we normalise here.
-    state.speedMultiplier = Math.max(0.7, Math.min(2.6, opts.speed ?? 1))
+  /** Underlying store — components consume via useStore(pageController.store). */
+  store,
+  getState: store.getState,
+  subscribe: store.subscribe,
+  goTo(id: PageId, opts: { speed?: number } = {}): boolean {
+    const s = store.getState()
+    if (s.phase !== 'idle' || id === s.currentId) return false
     phaseT0 = performance.now()
-    emit()
+    commit({
+      pendingId: id,
+      phase: 'release',
+      phaseProgress: 0,
+      // single source of truth for the speed clamp
+      speedMultiplier: Math.max(0.7, Math.min(2.6, opts.speed ?? 1))
+    })
+    return true
   },
-  next(opts?: { speed?: number }) {
-    if (state.phase !== 'idle') return
-    pageController.goTo(nextPageId(state.currentId, 1), opts)
+  next(opts?: { speed?: number }): boolean {
+    if (store.getState().phase !== 'idle') return false
+    return pageController.goTo(nextPageId(store.getState().currentId, 1), opts)
   },
-  prev(opts?: { speed?: number }) {
-    if (state.phase !== 'idle') return
-    pageController.goTo(nextPageId(state.currentId, -1), opts)
-  },
+  prev(opts?: { speed?: number }): boolean {
+    if (store.getState().phase !== 'idle') return false
+    return pageController.goTo(nextPageId(store.getState().currentId, -1), opts)
+  }
 }
-
-export type { State as PageState }
