@@ -1,0 +1,77 @@
+.toc {
+  position: fixed;
+  top: 50%;
+  right: 2.5rem;
+  transform: translateY(-50%);
+  z-index: 4;
+  pointer-events: auto;
+}
+
+.toc ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.item {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0.45rem 0.2rem 0.45rem 0;
+  display: grid;
+  grid-template-columns: 14px auto;
+  align-items: center;
+  gap: 0.8rem;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--fg-mute);
+  transition: color 220ms ease, gap 240ms ease, opacity 220ms ease;
+}
+
+.item:hover { color: var(--fg); gap: 1rem; }
+.item:disabled { opacity: 0.45; cursor: default; }
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--fg-faint);
+  background: transparent;
+  justify-self: start;
+  transition: background 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.label {
+  white-space: nowrap;
+}
+
+.active {
+  color: var(--accent);
+}
+.active .dot {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 10px rgba(217, 119, 87, 0.45);
+}
+
+.pending .dot {
+  border-color: var(--accent-soft);
+  background: transparent;
+  animation: pulse 720ms ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  from { box-shadow: 0 0 0 rgba(167, 139, 255, 0); }
+  to   { box-shadow: 0 0 12px rgba(167, 139, 255, 0.7); }
+}
+
+@media (max-width: 767px) {
+  .toc {
+    right: 1.2rem;
+  }
+  .label { font-size: 0.65rem; letter-spacing: 0.18em; }
+}

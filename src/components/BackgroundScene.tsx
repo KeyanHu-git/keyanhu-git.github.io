@@ -1,24 +1,27 @@
 import { useEffect, useRef } from 'react'
 import { initParticles } from '../lib/particles'
 import { useSceneStore } from '../lib/sceneStore'
-import { pickActiveHeading } from '../lib/particleHeadings'
+import { pageController } from '../lib/pageController'
+import { ensureField, applyPage } from '../lib/particleField'
 import styles from './BackgroundScene.module.css'
 
 /**
- * Fixed dark backdrop + particle canvas, present for the entire page.
- * The cloud follows whichever heading is currently active in viewport;
- * a separate ticker drives that resolution.
+ * Particle canvas plus the wiring that drives the cloud from the page
+ * controller. The whole site is one page; this component is the only
+ * thing that talks to the particle engine.
  *
- * Visibility stays at 1 throughout — there is no paper-coloured second
- * register any more, so no fade-out curve is needed. We do still listen
- * for the document being entirely scrolled away (or hidden tab) to
- * suspend the RAF loop, keeping CPU at idle when the page isn't on
- * screen.
+ *   • idle      → bind = 1 on the current page's field
+ *   • release   → bind ramps 1 → 0, particles disperse
+ *   • settling  → field is now the new page; bind ramps 0 → 1
+ *
+ * A `wheel` listener also lives here so scroll speed (Δy per frame)
+ * modulates the transition speed of the page controller.
  */
 export default function BackgroundScene() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
 
+  // particle engine init
   useEffect(() => {
     if (!canvasRef.current) return
     const handle = initParticles(canvasRef.current)
@@ -29,115 +32,74 @@ export default function BackgroundScene() {
     }
   }, [])
 
-  // scroll velocity → lateral wind
+  // build initial field, init controller, drive engine from controller
   useEffect(() => {
-    let lastY = window.scrollY
-    let lastT = performance.now()
-    const onScroll = () => {
-      const now = performance.now()
-      const dt = Math.max(1, now - lastT)
-      const dy = window.scrollY - lastY
-      lastT = now; lastY = window.scrollY
-      const vel = (dy / dt) * 14
-      useSceneStore.getState().handle?.setScrollVelocity(vel)
+    let cancelled = false
+    let unsub: (() => void) | undefined
+
+    const wireUp = async () => {
+      // pre-build every page's field so transitions are instant.
+      await Promise.all([
+        ensureField('home'),
+        ensureField('work-01'),
+        ensureField('work-02'),
+        ensureField('about')
+      ])
+      if (cancelled) return
+
+      pageController.init()
+      applyPage(pageController.getState().currentId, 1)
+
+      unsub = pageController.subscribe((s) => {
+        let bind = 1
+        let displayedId = s.currentId
+        if (s.phase === 'release') {
+          // bind ramps 1 → 0; field is still the OUTGOING page
+          bind = 1 - s.phaseProgress
+        } else if (s.phase === 'settling') {
+          // field is now INCOMING (already committed when phase flipped),
+          // bind ramps 0 → 1
+          bind = s.phaseProgress
+        }
+        applyPage(displayedId, bind)
+      })
     }
-    window.addEventListener('scroll', onScroll, { passive: true })
-    const idleId = setInterval(() => {
-      useSceneStore.getState().handle?.setScrollVelocity(0)
-    }, 200)
+    void wireUp()
+
     return () => {
-      window.removeEventListener('scroll', onScroll)
-      clearInterval(idleId)
+      cancelled = true
+      unsub?.()
+      pageController.dispose()
     }
   }, [])
 
-  // pause RAF when the tab is hidden
+  // pause when tab hidden
   useEffect(() => {
     const onVis = () => {
-      const handle = useSceneStore.getState().handle
-      handle?.setActive(!document.hidden)
+      useSceneStore.getState().handle?.setActive(!document.hidden)
     }
     document.addEventListener('visibilitychange', onVis)
     return () => document.removeEventListener('visibilitychange', onVis)
   }, [])
 
-  // active heading resolver — runs every animation frame, picks the
-  // section most centred in viewport and hands its target field +
-  // anchor to the particle engine.
-  //
-  // When the active section CHANGES (section-boundary scroll), we don't
-  // hot-swap the target field immediately. That would re-shuffle every
-  // particle's per-cell target in a single frame, producing the violent
-  // strobing the user reported. Instead we force bind=0 for ~22 frames
-  // (≈0.37 s @60fps) so particles release their grip on the old word
-  // and disperse, then commit the new field and let bind ramp back up
-  // naturally. The visible effect: "disperse → re-converge", not "flicker".
-  //
-  // Additionally, a hysteresis margin (new score must exceed current by
-  // 1.25×) prevents jitter when two sections score nearly equal.
+  // wheel events drive next/prev with speed-modulated transition
   useEffect(() => {
-    let raf = 0
-    let currentId: string | null = null
-    let releaseFramesLeft = 0
-
-    const tick = () => {
-      const handle = useSceneStore.getState().handle
-      if (!handle) {
-        raf = requestAnimationFrame(tick)
-        return
-      }
-
-      const { reg, weight } = pickActiveHeading()
-
-      // === in a release window — force bind=0, hold field/centre still ===
-      if (releaseFramesLeft > 0) {
-        releaseFramesLeft--
-        handle.setStage({ bind: 0 })
-        if (releaseFramesLeft === 0 && reg) {
-          // commit the switch on the frame we exit the release window
-          currentId = reg.id
-          handle.setStage({
-            field: reg.getField(),
-            cx: reg.getCenter().x,
-            cy: reg.getCenter().y,
-            bind: 0  // particles ramp up naturally on the next frame
-          })
-        }
-        raf = requestAnimationFrame(tick)
-        return
-      }
-
-      // === no candidate — clear ===
-      if (!reg) {
-        if (currentId !== null) {
-          currentId = null
-        }
-        handle.setStage({ bind: 0 })
-        raf = requestAnimationFrame(tick)
-        return
-      }
-
-      // === active reg changed → enter release window ===
-      if (currentId !== null && reg.id !== currentId) {
-        releaseFramesLeft = 22
-        handle.setStage({ bind: 0 })
-        raf = requestAnimationFrame(tick)
-        return
-      }
-
-      // === steady state: same active reg, push field/centre/bind ===
-      currentId = reg.id
-      handle.setStage({
-        field: reg.getField(),
-        cx: reg.getCenter().x,
-        cy: reg.getCenter().y,
-        bind: reg.getBind() * weight
-      })
-
-      raf = requestAnimationFrame(tick)
+    let cooldownUntil = 0
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return                       // let pinch-zoom through
+      e.preventDefault()
+      const now = performance.now()
+      if (now < cooldownUntil) return
+      if (Math.abs(e.deltaY) < 12) return
+      // fast scroll → faster transition
+      const speed = Math.max(0.7, Math.min(2.6, Math.abs(e.deltaY) / 60))
+      if (e.deltaY > 0) pageController.next({ speed })
+      else pageController.prev({ speed })
+      // lock out further switches for at least the release+settle baseline
+      cooldownUntil = now + 600
     }
-    tick()
-    return () => cancelAnimationFrame(raf)
+    window.addEventListener('wheel', onWheel, { passive: false })
+    return () => window.removeEventListener('wheel', onWheel)
   }, [])
 
   return (
