@@ -19,7 +19,7 @@
 
 import type { TargetField } from './textTargets'
 
-const COUNT = 7200
+const COUNT = 10400
 const STRIDE = 7   // x, y, size, r, g, b, a — interleaved
 
 interface Particle {
@@ -478,8 +478,27 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       const atyFrom = foy + p.ltyFrom
       const atxTo   = foxNext + p.ltxTo
       const atyTo   = foyNext + p.ltyTo
-      const atx = atxFrom + (atxTo - atxFrom) * pT
-      const aty = atyFrom + (atyTo - atyFrom) * pT
+      let atx = atxFrom + (atxTo - atxFrom) * pT
+      let aty = atyFrom + (atyTo - atyFrom) * pT
+
+      // ----- settled breathing -----
+      // Once a particle is near its target, displace that target by a
+      // slow, per-particle organic walk. The field stops looking carved
+      // and starts looking alive: each glyph stroke is a population of
+      // particles each microscopically circling its own anchor. Phase
+      // and frequency are seeded by hueSeed so no two particles share a
+      // rhythm.
+      //
+      // Suppressed during flight (pT > 0) so the wave reads cleanly.
+      if (cf && bindCur > 0.3 && pT < 0.05) {
+        const phase = p.hueSeed * 47.3
+        const fx2 = 0.55 + p.hueSeed * 0.5            // 0.55..1.05 Hz
+        const fy2 = 0.62 + (1 - p.hueSeed) * 0.5      // 0.62..1.12 Hz
+        const settle = (bindCur - 0.3) / 0.7          // 0..1
+        const amp = 2.6 * settle
+        atx += Math.sin(t * fx2 + phase)        * amp
+        aty += Math.cos(t * fy2 + phase * 1.13) * amp
+      }
 
       let ax: number, ay: number
       if (p.hasTarget && cf && bindCur > 0.02) {
@@ -513,11 +532,13 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
         }
       }
 
-      // damping ramps with bind — converged particles freeze near target
-      // (kills the orbit-trail). During flight we relax it a touch so the
-      // lerp motion doesn't look stuttery.
+      // damping ramps with bind. Two regimes:
+      //   • in-flight  → 0.78, motion vectors must be readable
+      //   • settled    → 0.82 (was 0.67), looser so the breathing
+      //                  displacement above produces visible micro-motion
+      //                  instead of being instantly damped away
       const damp = p.hasTarget && bindCur > 0.5
-        ? (inFlight ? 0.78 : 0.92 - (bindCur - 0.5) * 0.5)
+        ? (inFlight ? 0.78 : 0.92 - (bindCur - 0.5) * 0.2)
         : 0.92
       p.vx = p.vx * damp + ax
       p.vy = p.vy * damp + ay
