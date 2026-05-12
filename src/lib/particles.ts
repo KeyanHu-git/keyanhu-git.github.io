@@ -450,7 +450,12 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
         energy = 0.42 + 0.62 * closeness * bindCur
         if (closeness > 0.8 && bindCur > 0.85) drawSize = p.size * 1.3
       }
-      const alpha = Math.min(0.95, energy) * visCur
+      // Dim particles globally when bind is low — converged particles
+      // are bright, dispersing/wandering particles are muted. This is
+      // what stops the canvas from accumulating a full-viewport smear
+      // every time we hand the cloud from one section to the next.
+      const bindAlpha = 0.30 + bindCur * 0.70
+      const alpha = Math.min(0.95, energy) * visCur * bindAlpha
 
       data[o++] = p.x
       data[o++] = p.y
@@ -475,13 +480,14 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, fboB.tex)
     gl.uniform1i(uPrev, 0)
-    // aggressive fade during scroll, bind transitions, or when overall
-    // visibility is dropping — these are exactly the moments where stale
-    // text silhouettes accumulate in the FBO as laddered ghosts.
+    // aggressive fade during scroll, bind transitions, low visibility,
+    // OR low bind (particles dispersing → trails would otherwise smear
+    // the entire viewport during section-boundary release windows).
     const scrollFade = Math.min(0.5, Math.abs(scrollVel) * 0.012)
     const transFade  = Math.abs(stage.bind - bindCur) * 0.8
     const visFade    = Math.max(0, (0.85 - visCur)) * 0.7
-    const fadeMul = Math.max(0.18, 0.84 - scrollFade - transFade - visFade)
+    const bindFade   = Math.max(0, 0.80 - bindCur) * 0.55
+    const fadeMul = Math.max(0.18, 0.84 - scrollFade - transFade - visFade - bindFade)
     gl.uniform1f(uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)

@@ -64,28 +64,76 @@ export default function BackgroundScene() {
   // active heading resolver — runs every animation frame, picks the
   // section most centred in viewport and hands its target field +
   // anchor to the particle engine.
+  //
+  // When the active section CHANGES (section-boundary scroll), we don't
+  // hot-swap the target field immediately. That would re-shuffle every
+  // particle's per-cell target in a single frame, producing the violent
+  // strobing the user reported. Instead we force bind=0 for ~22 frames
+  // (≈0.37 s @60fps) so particles release their grip on the old word
+  // and disperse, then commit the new field and let bind ramp back up
+  // naturally. The visible effect: "disperse → re-converge", not "flicker".
+  //
+  // Additionally, a hysteresis margin (new score must exceed current by
+  // 1.25×) prevents jitter when two sections score nearly equal.
   useEffect(() => {
     let raf = 0
+    let currentId: string | null = null
+    let releaseFramesLeft = 0
+
     const tick = () => {
-      const { reg, weight } = pickActiveHeading()
       const handle = useSceneStore.getState().handle
       if (!handle) {
         raf = requestAnimationFrame(tick)
         return
       }
-      if (reg) {
-        const field = reg.getField()
-        const center = reg.getCenter()
-        const ownBind = reg.getBind()
-        handle.setStage({
-          field,
-          cx: center.x,
-          cy: center.y,
-          bind: ownBind * weight
-        })
-      } else {
+
+      const { reg, weight } = pickActiveHeading()
+
+      // === in a release window — force bind=0, hold field/centre still ===
+      if (releaseFramesLeft > 0) {
+        releaseFramesLeft--
         handle.setStage({ bind: 0 })
+        if (releaseFramesLeft === 0 && reg) {
+          // commit the switch on the frame we exit the release window
+          currentId = reg.id
+          handle.setStage({
+            field: reg.getField(),
+            cx: reg.getCenter().x,
+            cy: reg.getCenter().y,
+            bind: 0  // particles ramp up naturally on the next frame
+          })
+        }
+        raf = requestAnimationFrame(tick)
+        return
       }
+
+      // === no candidate — clear ===
+      if (!reg) {
+        if (currentId !== null) {
+          currentId = null
+        }
+        handle.setStage({ bind: 0 })
+        raf = requestAnimationFrame(tick)
+        return
+      }
+
+      // === active reg changed → enter release window ===
+      if (currentId !== null && reg.id !== currentId) {
+        releaseFramesLeft = 22
+        handle.setStage({ bind: 0 })
+        raf = requestAnimationFrame(tick)
+        return
+      }
+
+      // === steady state: same active reg, push field/centre/bind ===
+      currentId = reg.id
+      handle.setStage({
+        field: reg.getField(),
+        cx: reg.getCenter().x,
+        cy: reg.getCenter().y,
+        bind: reg.getBind() * weight
+      })
+
       raf = requestAnimationFrame(tick)
     }
     tick()
