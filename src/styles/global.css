@@ -1,41 +1,26 @@
 :root {
-  /* ===== Hero (cinematic dark) ===== */
+  /* Single visual language — dark cinematic, period. */
   --bg: #050514;
-  --bg-elevated: #0a0c1a;
+  --bg-veil: rgba(5, 5, 20, 0.65);
+
   --fg: #f0eee9;
   --fg-dim: #aaa7a0;
-  --fg-faint: #5a5a5a;
-  --fg-metadata: #888888;
-  --accent: #d97757;          /* warm rust — the Latent Orb */
-  --accent-soft: #a78bff;
+  --fg-faint: #5e5b54;
+  --fg-mute: #888888;
+
+  --accent: #d97757;          /* warm rust — particles + italic accents */
+  --accent-soft: #a78bff;     /* dusty purple — secondary energy */
+  --accent-deep: #b0301c;     /* cinnabar — telemetry, marks, links */
+
   --hairline: rgba(240, 238, 233, 0.08);
   --hairline-strong: rgba(240, 238, 233, 0.18);
 
-  /* ===== Magazine (paper) ===== */
-  --paper: #f4efe6;
-  --paper-2: #eee7d8;
-  --ink: #1a1814;
-  --ink-2: #2a2620;
-  --mute: #7c766c;
-  --rule: #c8bfa8;
-  --cinnabar: #b0301c;
-
-  /* ===== Type ===== */
   --serif: 'Fraunces', Georgia, 'Times New Roman', serif;
   --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-
-  /* legacy aliases — still referenced by Hero subtitle / metadata */
-  --font-display: var(--serif);
-  --font-body: var(--sans);
-  --font-mono: var(--mono);
 }
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
+* { margin: 0; padding: 0; box-sizing: border-box; }
 
 html, body {
   background: var(--bg);
@@ -49,9 +34,7 @@ html, body {
   font-feature-settings: "ss01", "kern", "liga", "onum";
 }
 
-body {
-  overflow-x: hidden;
-}
+body { overflow-x: hidden; }
 
 a {
   color: inherit;
@@ -69,16 +52,12 @@ button {
 
 img { display: block; max-width: 100%; }
 
-::selection { background: var(--cinnabar); color: var(--paper); }
+::selection { background: var(--accent); color: var(--bg); }
 
 .sr-only {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0);
+  white-space: nowrap; border: 0;
 }

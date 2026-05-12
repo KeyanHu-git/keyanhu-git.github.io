@@ -5,9 +5,15 @@ import { pickActiveHeading } from '../lib/particleHeadings'
 import styles from './BackgroundScene.module.css'
 
 /**
- * Fixed dark backdrop + particle canvas. Particles only render meaningfully
- * during the hero — both the canvas and its dark backdrop fade out as the
- * user scrolls into the paper-coloured Issue below.
+ * Fixed dark backdrop + particle canvas, present for the entire page.
+ * The cloud follows whichever heading is currently active in viewport;
+ * a separate ticker drives that resolution.
+ *
+ * Visibility stays at 1 throughout — there is no paper-coloured second
+ * register any more, so no fade-out curve is needed. We do still listen
+ * for the document being entirely scrolled away (or hidden tab) to
+ * suspend the RAF loop, keeping CPU at idle when the page isn't on
+ * screen.
  */
 export default function BackgroundScene() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -23,7 +29,7 @@ export default function BackgroundScene() {
     }
   }, [])
 
-  // scroll velocity for lateral wind
+  // scroll velocity → lateral wind
   useEffect(() => {
     let lastY = window.scrollY
     let lastT = performance.now()
@@ -31,8 +37,7 @@ export default function BackgroundScene() {
       const now = performance.now()
       const dt = Math.max(1, now - lastT)
       const dy = window.scrollY - lastY
-      lastT = now
-      lastY = window.scrollY
+      lastT = now; lastY = window.scrollY
       const vel = (dy / dt) * 14
       useSceneStore.getState().handle?.setScrollVelocity(vel)
     }
@@ -46,34 +51,19 @@ export default function BackgroundScene() {
     }
   }, [])
 
-  // scroll-driven backdrop + canvas fade — particles vanish once we leave
-  // the hero. Steeper curve than before: fully out by 45% of viewport.
-  // Additionally: when fully out, suspend the RAF loop entirely.
+  // pause RAF when the tab is hidden
   useEffect(() => {
-    let lastActive = true
-    const onScroll = () => {
-      const y = window.scrollY
-      const h = window.innerHeight
-      const vis = Math.max(0, Math.min(1, 1 - (y - h * 0.05) / (h * 0.40)))
+    const onVis = () => {
       const handle = useSceneStore.getState().handle
-      handle?.setVisibility(vis)
-      if (wrapRef.current) {
-        const wrapOp = Math.max(0, Math.min(1, 1 - (y - h * 0.08) / (h * 0.55)))
-        wrapRef.current.style.opacity = String(wrapOp)
-      }
-      // suspend the engine once well past hero
-      const shouldBeActive = vis > 0.02
-      if (shouldBeActive !== lastActive) {
-        lastActive = shouldBeActive
-        handle?.setActive(shouldBeActive)
-      }
+      handle?.setActive(!document.hidden)
     }
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
   }, [])
 
-  // active heading resolver
+  // active heading resolver — runs every animation frame, picks the
+  // section most centred in viewport and hands its target field +
+  // anchor to the particle engine.
   useEffect(() => {
     let raf = 0
     const tick = () => {

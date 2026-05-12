@@ -4,26 +4,21 @@ import styles from './Hero.module.css'
 
 const TOTAL_STEPS = 50
 const SUBTITLE =
-  'Notes on conditional diffusion, cross-modal generative models,\nand the quiet work of boundaries.'
+  'Notes on conditional diffusion, cross-modal generative\nmodels, and the work of boundaries.'
 
 const TIMING = {
   SAMPLE_START_MS: 400,
-  SAMPLE_END_MS:  2400,
-  /** After settling, bind stays high until the user scrolls away. No looping. */
+  SAMPLE_END_MS:  2400
 }
 
 /**
- * Hero — single sampler pass:
- *   t=0       black canvas
- *   t=400ms   particles begin converging toward "Keyan Hu"
- *   t=2400ms  bind=1, name resolved
- *   t=2750ms  metadata mono line fades in
- *   t=3100ms  subtitle typewriter starts
- *   thereafter, bind stays at 1; particles hold the name with gentle drift.
+ * Hero — first act. Particles converge into "Keyan Hu" via a single
+ * sampler pass; bind stays at 1 while the hero is in viewport, then
+ * the next ParticleSection takes ownership of the cloud as the user
+ * scrolls down.
  *
- * No re-sample loop. The wow is the door — once the user enters, the
- * particle cloud holds the name as long as the hero is visible; it
- * fades out smoothly as soon as the user scrolls toward the issue.
+ * Same sticky anchor pattern as ParticleSection so the active
+ * heading resolver is uniform across the page.
  */
 export default function Hero() {
   const heroRef = useRef<HTMLElement>(null)
@@ -39,8 +34,8 @@ export default function Hero() {
     let alive = true
     let raf = 0
     const t0 = performance.now()
-    let metadataKicked = false
-    let subtitleKicked = false
+    let metaKicked = false
+    let subKicked = false
 
     const tick = () => {
       if (!alive) return
@@ -51,27 +46,12 @@ export default function Hero() {
       else if (t < TIMING.SAMPLE_END_MS) {
         const u = (t - TIMING.SAMPLE_START_MS) /
           (TIMING.SAMPLE_END_MS - TIMING.SAMPLE_START_MS)
-        // easeOutQuart — quick at start, gentle finish
         bind = 1 - Math.pow(1 - u, 2.4)
       } else {
         bind = 1
       }
-
-      // scroll-aware kill: as soon as the user starts to scroll, bind
-      // crashes proportionally. By the time they've scrolled 30% of
-      // viewport height bind is 0 — particles release, FBO clears,
-      // no laddered ghost in the transition zone.
-      const scrolled = window.scrollY
-      const killStart = window.innerHeight * 0.05
-      const killEnd   = window.innerHeight * 0.30
-      const killProg = Math.max(0, Math.min(1,
-        (scrolled - killStart) / (killEnd - killStart)
-      ))
-      bind *= (1 - killProg)
-
       bindRef.current = bind
 
-      // direct-DOM step counter — bypass React
       if (stepLabelRef.current && t < TIMING.SAMPLE_END_MS + 200) {
         const u = Math.max(0, Math.min(1,
           (t - TIMING.SAMPLE_START_MS) /
@@ -84,12 +64,12 @@ export default function Hero() {
           : `// ${String(step).padStart(2, '0')} / ${TOTAL_STEPS} · σ ${sigma.toFixed(2)} · seed 0x4b`
       }
 
-      if (!metadataKicked && t > 2750) {
-        metadataKicked = true
+      if (!metaKicked && t > 2750) {
+        metaKicked = true
         setMetadataVisible(true)
       }
-      if (!subtitleKicked && t > 3100) {
-        subtitleKicked = true
+      if (!subKicked && t > 3100) {
+        subKicked = true
         setSubtitleVisible(true)
       }
 
@@ -99,7 +79,6 @@ export default function Hero() {
     return () => { alive = false; cancelAnimationFrame(raf) }
   }, [])
 
-  // typewriter the subtitle once it becomes visible
   useEffect(() => {
     if (!subtitleVisible) return
     let i = 0
@@ -107,9 +86,7 @@ export default function Hero() {
       i += 1
       const slice = SUBTITLE.slice(0, i)
       if (subtitleRef.current) {
-        subtitleRef.current.innerHTML = slice
-          .split('\n')
-          .join('<br>')
+        subtitleRef.current.innerHTML = slice.split('\n').join('<br>')
       }
       if (i >= SUBTITLE.length) {
         clearInterval(id)
@@ -136,8 +113,8 @@ export default function Hero() {
   return (
     <section ref={heroRef} className={styles.hero}>
       <h1 className={styles.srOnly}>
-        Keyan Hu — notes on conditional diffusion, cross-modal generative models,
-        and the work of boundaries.
+        Keyan Hu — notes on conditional diffusion, cross-modal generative
+        models, and the work of boundaries.
       </h1>
 
       <div ref={nameAnchor} className={styles.nameAnchor} aria-hidden="true" />

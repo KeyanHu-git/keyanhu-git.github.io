@@ -1,0 +1,95 @@
+.section {
+  position: relative;
+  min-height: 150vh;
+  z-index: 2;
+}
+
+.sticky {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  width: 100%;
+  pointer-events: none;
+}
+
+/* the anchor matches Hero's nameAnchor — at 40% viewport height. The
+   particle engine reads its bounding rect to drive stage.cx/cy. */
+.anchor {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 1px;
+  height: 1px;
+  transform: translateX(-50%);
+}
+
+/* body sits below the particle word — far enough that the particle
+   cloud's outer halo doesn't bleed onto the small type */
+.body {
+  position: absolute;
+  left: 50%;
+  top: calc(40% + min(13vw, 200px) * 0.62);
+  transform: translateX(-50%);
+  text-align: center;
+  width: min(720px, 90vw);
+  pointer-events: auto;
+}
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.22em;
+  color: var(--fg-mute);
+  text-transform: lowercase;
+  margin-bottom: 1.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dek {
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 300;
+  font-size: clamp(1.05rem, 1.55vw, 1.4rem);
+  line-height: 1.5;
+  color: var(--fg-dim);
+  max-width: 42ch;
+  margin: 0 auto 2rem;
+  letter-spacing: -0.005em;
+}
+
+.meta {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  color: var(--fg-faint);
+  line-height: 1.7;
+  margin-bottom: 1.8rem;
+}
+
+.links {
+  list-style: none;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2rem;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.18em;
+  text-transform: lowercase;
+}
+
+.links a {
+  color: var(--fg-dim);
+  border-bottom: 0.5px solid var(--hairline);
+  padding-bottom: 0.3rem;
+  transition: color 220ms ease, border-color 220ms ease, gap 220ms ease;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.links a:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  gap: 0.9rem;
+}
