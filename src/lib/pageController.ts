@@ -15,7 +15,7 @@
  *   • settling  — new field committed; bind ramps 0 → 1
  */
 
-import { PAGES, nextPageId, type PageDef, type PageId } from './pages'
+import { PAGES, nextPageId, type PageId } from './pages'
 
 type Phase = 'idle' | 'release' | 'settling'
 
@@ -97,7 +97,9 @@ export const pageController = {
     state.pendingId = id
     state.phase = 'release'
     state.phaseProgress = 0
-    state.speedMultiplier = Math.max(0.6, Math.min(3, opts.speed ?? 1))
+    // single source of truth for the speed clamp — wheel handler upstream
+    // can pass anything (e.g. |deltaY|/60) and we normalise here.
+    state.speedMultiplier = Math.max(0.7, Math.min(2.6, opts.speed ?? 1))
     phaseT0 = performance.now()
     emit()
   },
@@ -109,15 +111,6 @@ export const pageController = {
     if (state.phase !== 'idle') return
     pageController.goTo(nextPageId(state.currentId, -1), opts)
   },
-  /** Helper used by PageStage to know what to render in the HTML overlay.
-   *  During the release phase we show the OUTGOING page text (fading);
-   *  during settling we show the INCOMING page text (fading in). */
-  getDisplayedPage(): PageDef {
-    const id = state.phase === 'release' && state.pendingId
-      ? state.currentId        // still the outgoing one
-      : state.currentId
-    return PAGES.find((p) => p.id === id)!
-  }
 }
 
 export type { State as PageState }

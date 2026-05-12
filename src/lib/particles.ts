@@ -46,12 +46,11 @@ export interface ParticleStage {
 }
 
 export interface ParticleHandle {
+  /** Push a new stage description. `field` triggers a target reshuffle
+   *  only on identity change; cx/cy translate the field origin; bind
+   *  scales the per-particle target attraction in [0, 1]. */
   setStage(s: Partial<ParticleStage>): void
-  setScrollVelocity(dy: number): void
-  setVisibility(v: number): void
-  /** Suspend / resume the RAF loop. Used to fully pause the engine
-   *  when the hero is off-screen (no point simulating 5000 particles
-   *  while the user is reading the issue). */
+  /** Suspend / resume the RAF loop (e.g. when the tab is hidden). */
   setActive(active: boolean): void
   dispose(): void
 }
@@ -173,10 +172,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   if (!gl) {
     canvas.style.background =
       'radial-gradient(ellipse at 50% 35%, #0c0c22 0%, #060616 55%, #030210 100%)'
-    return {
-      setStage() {}, setScrollVelocity() {}, setVisibility() {},
-      setActive() {}, dispose() {}
-    }
+    return { setStage() {}, setActive() {}, dispose() {} }
   }
 
   const compile = (src: string, type: number) => {
@@ -256,9 +252,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     field: null
   }
 
-  let scrollVel = 0
-  let visibility = 1, visCur = 1
-  let bindCur = 0, scrollDriftX = 0
+  let bindCur = 0
   let mouseX = -1e6, mouseY = -1e6
 
   const particles: Particle[] = []
@@ -354,17 +348,13 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       assignLocalTargets()
     }
 
-    // adaptive bind decay: drop fast when scrolling away
-    const bindSmooth = stage.bind < bindCur
-      ? 0.14 + Math.min(0.25, Math.abs(scrollVel) * 0.012)
-      : 0.07
+    // bind decay — faster when crashing high→low, slower when ramping
+    const bindSmooth = stage.bind < bindCur ? 0.14 : 0.07
     const prevBind = bindCur
     bindCur += (stage.bind - bindCur) * bindSmooth
-    scrollDriftX += (scrollVel * 0.18 - scrollDriftX) * 0.08
-    visCur += (visibility - visCur) * 0.06
 
     // ejection: when bind crashes from high → low, kick still-clustered
-    // particles outward so the text shape doesn't ghost in the FBO
+    // particles outward so the previous word shape doesn't ghost in the FBO
     const ejecting = prevBind > 0.5 && bindCur < 0.3
 
     const field = stage.field
@@ -396,8 +386,6 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
         ax = fx * 0.5 + hx
         ay = fy * 0.5 + hy
       }
-
-      ax += scrollDriftX * 0.4
 
       const mdx = mouseX - p.x
       const mdy = mouseY - p.y
@@ -453,9 +441,9 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       // Dim particles globally when bind is low — converged particles
       // are bright, dispersing/wandering particles are muted. This is
       // what stops the canvas from accumulating a full-viewport smear
-      // every time we hand the cloud from one section to the next.
+      // every time we hand the cloud from one page to the next.
       const bindAlpha = 0.30 + bindCur * 0.70
-      const alpha = Math.min(0.95, energy) * visCur * bindAlpha
+      const alpha = Math.min(0.95, energy) * bindAlpha
 
       data[o++] = p.x
       data[o++] = p.y
@@ -480,39 +468,31 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, fboB.tex)
     gl.uniform1i(uPrev, 0)
-    // aggressive fade during scroll, bind transitions, low visibility,
-    // OR low bind (particles dispersing → trails would otherwise smear
-    // the entire viewport during section-boundary release windows).
-    const scrollFade = Math.min(0.5, Math.abs(scrollVel) * 0.012)
-    const transFade  = Math.abs(stage.bind - bindCur) * 0.8
-    const visFade    = Math.max(0, (0.85 - visCur)) * 0.7
-    const bindFade   = Math.max(0, 0.80 - bindCur) * 0.55
-    const fadeMul = Math.max(0.18, 0.84 - scrollFade - transFade - visFade - bindFade)
+    // aggressive fade during bind transitions OR low bind (dispersing
+    // particles would otherwise smear the entire viewport during the
+    // release phase of a page-to-page transition).
+    const transFade = Math.abs(stage.bind - bindCur) * 0.8
+    const bindFade  = Math.max(0, 0.80 - bindCur) * 0.55
+    const fadeMul = Math.max(0.18, 0.84 - transFade - bindFade)
     gl.uniform1f(uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
 
-    // 2. draw particles on top, additively — but skip entirely when
-    // the cloud is essentially invisible. This guarantees that when the
-    // user scrolls into the Issue, the canvas resolves to pure FBO
-    // decay (i.e. fades to black within ~10 frames) instead of
-    // continuing to splat new particles each frame.
-    if (visCur > 0.06) {
-      gl.useProgram(progParticle)
-      gl.bindBuffer(gl.ARRAY_BUFFER, particleBuf)
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
-      gl.enableVertexAttribArray(aPos)
-      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, STRIDE * 4, 0)
-      gl.enableVertexAttribArray(aSize)
-      gl.vertexAttribPointer(aSize, 1, gl.FLOAT, false, STRIDE * 4, 8)
-      gl.enableVertexAttribArray(aColor)
-      gl.vertexAttribPointer(aColor, 4, gl.FLOAT, false, STRIDE * 4, 12)
-      gl.uniform2f(uViewport, W, H)
-      gl.uniform1f(uDprP, dpr)
-      gl.enable(gl.BLEND)
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
-      gl.drawArrays(gl.POINTS, 0, COUNT)
-    }
+    // 2. draw particles on top, additively
+    gl.useProgram(progParticle)
+    gl.bindBuffer(gl.ARRAY_BUFFER, particleBuf)
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
+    gl.enableVertexAttribArray(aPos)
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, STRIDE * 4, 0)
+    gl.enableVertexAttribArray(aSize)
+    gl.vertexAttribPointer(aSize, 1, gl.FLOAT, false, STRIDE * 4, 8)
+    gl.enableVertexAttribArray(aColor)
+    gl.vertexAttribPointer(aColor, 4, gl.FLOAT, false, STRIDE * 4, 12)
+    gl.uniform2f(uViewport, W, H)
+    gl.uniform1f(uDprP, dpr)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
+    gl.drawArrays(gl.POINTS, 0, COUNT)
 
     // ===== PRESENT FBO_A → SCREEN =====
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -543,8 +523,6 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       if (s.bind !== undefined) stage.bind = s.bind
       if (s.field !== undefined) stage.field = s.field
     },
-    setScrollVelocity(dy) { scrollVel = dy },
-    setVisibility(v) { visibility = Math.max(0, Math.min(1, v)) },
     setActive(active) {
       if (active && !running) {
         running = true
