@@ -29,26 +29,37 @@ interface Particle {
   vy: number
   hx: number
   hy: number
-  // local target coordinates — relative to the active field origin.
-  // Re-assigned only when the field identity changes.
-  ltx: number
-  lty: number
+  /** Local target inside the *current* field (re-shuffled on identity change). */
+  ltxFrom: number
+  ltyFrom: number
+  /** Local target inside the *next* field; meaningful when stage.nextField !== null. */
+  ltxTo: number
+  ltyTo: number
   hasTarget: 0 | 1
   hueSeed: number
   size: number
+  /** Per-particle start delay in [0, 0.35] — staggers the flow so the
+   *  cloud arrives in a wave rather than a synchronous snap. */
+  startDelay: number
 }
 
 export interface ParticleStage {
   cx: number
   cy: number
+  /** Global attractor strength — stays at 1 during transitions; lower
+   *  values are only used at site boot before the first field exists. */
   bind: number
-  field: TargetField | null
+  /** The field the particles are currently holding. */
+  currentField: TargetField | null
+  /** While in flight, the destination field; null when idle. */
+  nextField: TargetField | null
+  /** 0 = still on currentField; 1 = arrived on nextField. */
+  transition: number
 }
 
 export interface ParticleHandle {
-  /** Push a new stage description. `field` triggers a target reshuffle
-   *  only on identity change; cx/cy translate the field origin; bind
-   *  scales the per-particle target attraction in [0, 1]. */
+  /** Push a partial stage update. `currentField`/`nextField` identity
+   *  changes trigger local-target reshuffles. */
   setStage(s: Partial<ParticleStage>): void
   /** Suspend / resume the RAF loop (e.g. when the tab is hidden). */
   setActive(active: boolean): void
@@ -249,7 +260,9 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     cx: W / 2,
     cy: H * 0.42,
     bind: 0,
-    field: null
+    currentField: null,
+    nextField: null,
+    transition: 0
   }
 
   let bindCur = 0
@@ -264,10 +277,12 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       vy: (Math.random() - 0.5) * 0.6,
       hx: Math.random() * W,
       hy: Math.random() * H,
-      ltx: 0, lty: 0,
+      ltxFrom: 0, ltyFrom: 0,
+      ltxTo: 0,   ltyTo: 0,
       hasTarget: 0,
       hueSeed: Math.random(),
-      size: 0.9 + Math.random() * 1.6
+      size: 0.9 + Math.random() * 1.6,
+      startDelay: Math.random() * 0.32
     })
   }
 
@@ -301,13 +316,17 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   window.addEventListener('mousemove', onMove, { passive: true })
   window.addEventListener('mouseleave', onLeave, { passive: true })
 
-  // ---------- target assignment — ONLY on field identity change ----------
-  let lastFieldRef: TargetField | null = null
+  // ---------- target assignment ----------
+  let lastCurrentField: TargetField | null = null
+  let lastNextField: TargetField | null = null
 
-  const assignLocalTargets = () => {
-    const field = stage.field
+  /** Re-sample particle targets from `field` into either the `From` slot
+   *  or the `To` slot. */
+  const assignLocalTargets = (slot: 'from' | 'to', field: TargetField | null) => {
     if (!field || field.points.length === 0) {
-      for (const p of particles) p.hasTarget = 0
+      // nothing to bind to in this slot — preserve whatever was previously
+      // there so we don't visually pop particles back to zero
+      if (slot === 'from') for (const p of particles) p.hasTarget = 0
       return
     }
     const num = Math.floor(COUNT * 0.85)
@@ -315,12 +334,27 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     for (let i = 0; i < particles.length; i++) {
       if (i < num) {
         const idx = Math.floor(Math.random() * total) * 2
-        particles[i].ltx = field.points[idx]
-        particles[i].lty = field.points[idx + 1]
-        particles[i].hasTarget = 1
+        if (slot === 'from') {
+          particles[i].ltxFrom = field.points[idx]
+          particles[i].ltyFrom = field.points[idx + 1]
+          particles[i].hasTarget = 1
+        } else {
+          particles[i].ltxTo = field.points[idx]
+          particles[i].ltyTo = field.points[idx + 1]
+        }
       } else {
-        particles[i].hasTarget = 0
+        if (slot === 'from') particles[i].hasTarget = 0
       }
+    }
+  }
+
+  /** Called when the controller commits — the previous `nextField` is
+   *  now the `currentField`. Particles are already sitting on their
+   *  ltxTo coordinates, so we copy To→From without re-sampling. */
+  const commitArrival = () => {
+    for (const p of particles) {
+      p.ltxFrom = p.ltxTo
+      p.ltyFrom = p.ltyTo
     }
   }
 
@@ -338,28 +372,44 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     ]
   }
 
+  /** easeInOutCubic — symmetric ease for the flow-matching lerp. */
+  const easeInOutCubic = (x: number) =>
+    x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2
+
   const render = () => {
     if (!running) return
     const t = (performance.now() - t0) / 1000
 
-    // reshuffle ONLY when the field changes identity
-    if (stage.field !== lastFieldRef) {
-      lastFieldRef = stage.field
-      assignLocalTargets()
+    // (a) currentField identity changed
+    if (stage.currentField !== lastCurrentField) {
+      if (lastNextField !== null && stage.currentField === lastNextField) {
+        // controller committed an arrival — particles are already at the
+        // To coordinates, so copy To→From rather than re-sample.
+        commitArrival()
+      } else {
+        assignLocalTargets('from', stage.currentField)
+      }
+      lastCurrentField = stage.currentField
+    }
+    // (b) nextField identity changed
+    if (stage.nextField !== lastNextField) {
+      if (stage.nextField !== null) {
+        assignLocalTargets('to', stage.nextField)
+      }
+      lastNextField = stage.nextField
     }
 
-    // bind decay — faster when crashing high→low, slower when ramping
+    // bind decay (gentle smoothing only — nothing crashes any more)
     const bindSmooth = stage.bind < bindCur ? 0.14 : 0.07
-    const prevBind = bindCur
     bindCur += (stage.bind - bindCur) * bindSmooth
 
-    // ejection: when bind crashes from high → low, kick still-clustered
-    // particles outward so the previous word shape doesn't ghost in the FBO
-    const ejecting = prevBind > 0.5 && bindCur < 0.3
-
-    const field = stage.field
-    const fox = field ? stage.cx - field.width / 2 : 0
-    const foy = field ? stage.cy - field.height / 2 : 0
+    const cf = stage.currentField
+    const nf = stage.nextField
+    const fox = cf ? stage.cx - cf.width / 2 : 0
+    const foy = cf ? stage.cy - cf.height / 2 : 0
+    const foxNext = nf ? stage.cx - nf.width / 2 : fox
+    const foyNext = nf ? stage.cy - nf.height / 2 : foy
+    const inFlight = nf !== null
 
     // ===== SIM + WRITE BUFFER =====
     let o = 0
@@ -367,16 +417,31 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       const p = particles[i]
       const [fx, fy] = flow(p.x, p.y, t)
 
-      // resolved absolute target from local coords + current field origin
-      const atx = fox + p.ltx
-      const aty = foy + p.lty
+      // per-particle transition phase: each particle starts late by
+      // startDelay (in normalised progress units), so the cloud arrives
+      // as a wave rather than a synchronous snap.
+      let pT = 0
+      if (inFlight) {
+        const span = 1 - p.startDelay
+        pT = Math.max(0, Math.min(1, (stage.transition - p.startDelay) / span))
+        pT = easeInOutCubic(pT)
+      }
+
+      // resolved absolute target — lerp From → To with pT
+      const atxFrom = fox + p.ltxFrom
+      const atyFrom = foy + p.ltyFrom
+      const atxTo   = foxNext + p.ltxTo
+      const atyTo   = foyNext + p.ltyTo
+      const atx = atxFrom + (atxTo - atxFrom) * pT
+      const aty = atyFrom + (atyTo - atyFrom) * pT
 
       let ax: number, ay: number
-      if (p.hasTarget && field && bindCur > 0.02) {
+      if (p.hasTarget && cf && bindCur > 0.02) {
         const dx = atx - p.x
         const dy = aty - p.y
-        const stiff = 0.04 + bindCur * 0.025
-        // when nearly bound, sharply damp drift to suppress orbit-trails
+        // stiffer pull *during* flight so particles ride the lerp curve
+        // instead of lagging behind the analytical target
+        const stiff = 0.05 + bindCur * 0.025 + (inFlight ? 0.04 : 0)
         const driftBlend = (1 - bindCur) * (1 - bindCur) * 0.4
         ax = dx * stiff * bindCur + fx * driftBlend
         ay = dy * stiff * bindCur + fy * driftBlend
@@ -387,6 +452,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
         ay = fy * 0.5 + hy
       }
 
+      // mouse interaction unchanged — but unbound from `ejecting`
       const mdx = mouseX - p.x
       const mdy = mouseY - p.y
       const m2 = mdx * mdx + mdy * mdy
@@ -401,20 +467,11 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
         }
       }
 
-      // bind-drop kick: push the particle radially away from its (now-stale)
-      // target so the previous text silhouette stops lingering in the FBO
-      if (ejecting && p.hasTarget && field) {
-        const ex = p.x - atx
-        const ey = p.y - aty
-        const er = Math.sqrt(ex * ex + ey * ey) + 0.001
-        p.vx += (ex / er) * 5.0
-        p.vy += (ey / er) * 5.0
-      }
-
-      // damping increases sharply with bind — fully-bound particles
-      // freeze near their target instead of orbiting, killing trail lines
+      // damping ramps with bind — converged particles freeze near target
+      // (kills the orbit-trail). During flight we relax it a touch so the
+      // lerp motion doesn't look stuttery.
       const damp = p.hasTarget && bindCur > 0.5
-        ? 0.92 - (bindCur - 0.5) * 0.5   // 0.92 at 0.5 → 0.67 at 1.0
+        ? (inFlight ? 0.78 : 0.92 - (bindCur - 0.5) * 0.5)
         : 0.92
       p.vx = p.vx * damp + ax
       p.vy = p.vy * damp + ay
@@ -430,7 +487,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       const [r, g, b] = pickHue(p.hueSeed)
       let energy = 0.4
       let drawSize = p.size
-      if (p.hasTarget && field) {
+      if (p.hasTarget && cf) {
         const ddx = atx - p.x
         const ddy = aty - p.y
         const d2 = ddx * ddx + ddy * ddy
@@ -468,12 +525,11 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, fboB.tex)
     gl.uniform1i(uPrev, 0)
-    // aggressive fade during bind transitions OR low bind (dispersing
-    // particles would otherwise smear the entire viewport during the
-    // release phase of a page-to-page transition).
-    const transFade = Math.abs(stage.bind - bindCur) * 0.8
-    const bindFade  = Math.max(0, 0.80 - bindCur) * 0.55
-    const fadeMul = Math.max(0.18, 0.84 - transFade - bindFade)
+    // In-flight: cloud has clear motion vectors, so we relax fade a
+    // touch to let the trails draw the particle paths.
+    // Idle: tighter fade so converged characters stay crisp.
+    const inFlightFade = inFlight ? 0.06 : 0
+    const fadeMul = Math.max(0.40, 0.88 - inFlightFade)
     gl.uniform1f(uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -521,7 +577,9 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       if (s.cx !== undefined) stage.cx = s.cx
       if (s.cy !== undefined) stage.cy = s.cy
       if (s.bind !== undefined) stage.bind = s.bind
-      if (s.field !== undefined) stage.field = s.field
+      if (s.transition !== undefined) stage.transition = s.transition
+      if (s.currentField !== undefined) stage.currentField = s.currentField
+      if (s.nextField !== undefined) stage.nextField = s.nextField
     },
     setActive(active) {
       if (active && !running) {

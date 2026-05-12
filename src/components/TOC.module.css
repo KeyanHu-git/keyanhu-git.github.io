@@ -5,6 +5,12 @@
   transform: translateY(-50%);
   z-index: var(--z-toc);
   pointer-events: auto;
+  /* Let the particle cloud poke through — when a bright particle passes
+     under a TOC entry, the entry's pixels lighten momentarily, which
+     reads as the cloud and the type belonging to the same medium.
+     The TOC itself stays legible because its colours are already light
+     against the deep indigo backdrop. */
+  mix-blend-mode: screen;
 }
 
 .toc ul {

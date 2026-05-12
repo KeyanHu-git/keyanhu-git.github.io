@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { initParticles, type ParticleHandle } from '../engine/particles'
 import { buildTargetField, type TargetField } from '../engine/textTargets'
-import { pageController } from '../flow/pageController'
+import { pageController, type PageState } from '../flow/pageController'
 import { PAGES, type PageId, type PageDef } from '../content/pages'
 import styles from './BackgroundScene.module.css'
 
@@ -65,22 +65,20 @@ export default function BackgroundScene() {
 
       pageController.init()
 
-      const apply = (id: PageId, bind: number) => {
+      const apply = (s: PageState) => {
+        const currentField = fieldsRef.current.get(s.currentId) ?? null
+        const nextField = s.toId ? (fieldsRef.current.get(s.toId) ?? null) : null
         handle.setStage({
-          field: fieldsRef.current.get(id) ?? null,
+          currentField,
+          nextField,
+          transition: s.phase === 'transitioning' ? s.progress : 0,
           cx: window.innerWidth / 2,
           cy: window.innerHeight * 0.42,
-          bind
+          bind: 1
         })
       }
-      apply(pageController.getState().currentId, 1)
-
-      unsub = pageController.subscribe((s) => {
-        let bind = 1
-        if (s.phase === 'release')       bind = 1 - s.phaseProgress
-        else if (s.phase === 'settling') bind = s.phaseProgress
-        apply(s.currentId, bind)
-      })
+      apply(pageController.getState())
+      unsub = pageController.subscribe(apply)
     }
     void wireUp()
 

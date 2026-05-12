@@ -32,8 +32,9 @@
   transform: translateX(-50%);
   text-align: center;
   width: min(90vw, 720px);
-  transition: opacity var(--dur-fast) var(--ease-out);
   pointer-events: auto;
+  /* opacity is driven by JS in lockstep with progress — no CSS
+     transition or the crossfade would lag the particle flow */
 }
 
 .subtitle {

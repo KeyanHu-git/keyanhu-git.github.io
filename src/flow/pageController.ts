@@ -1,43 +1,43 @@
 /**
- * Page controller — owns the single page state machine for the whole
- * site. Components subscribe through the embedded `tinyStore` to get
- * React-friendly updates; whoever wants to switch pages calls one of
- * `goTo / next / prev`.
+ * Page controller — single state machine for the whole site.
  *
- * Transition phases:
- *   • idle      — no transition in flight; bind = 1
- *   • release   — bind ramps 1 → 0 over RELEASE_MS, particles drift
- *                 away from the outgoing word
- *   • settling  — incoming field committed; bind ramps 0 → 1 over
- *                 SETTLE_MS, particles converge to the new word
+ * Two phases only:
+ *   • idle           — currentId is the visible page; bind = 1
+ *   • transitioning  — particles flow from currentId's distribution
+ *                      to toId's distribution; progress runs 0 → 1.
  *
- * Phase durations are divided by `speedMultiplier`, set on each goTo
- * (a fast wheel flick yields a snappier transition than a slow drag).
+ * There is no release / settle split any more. Particles do not
+ * disperse and re-converge — each one carries an old target and a
+ * new target and linearly interpolates between them, with a small
+ * per-particle stagger so the cloud arrives as a wave, not a snap.
+ * The engine handles the lerp; this controller just emits progress.
+ *
+ * Phase duration scales inversely with speedMultiplier — a fast
+ * wheel flick produces a snappier flow than a slow drag.
  */
 
 import { PAGES, nextPageId, type PageId } from '../content/pages'
 import { tinyStore } from './tinyStore'
 
-type Phase = 'idle' | 'release' | 'settling'
+type Phase = 'idle' | 'transitioning'
 
 export interface PageState {
   currentId: PageId
-  pendingId: PageId | null
+  toId: PageId | null
   phase: Phase
-  /** 0 → 1 progress through the current phase */
-  phaseProgress: number
+  /** 0 → 1 progress through the transition; 1 = arrived */
+  progress: number
   /** Clamped to [0.7, 2.6]; >1 speeds up phase durations. */
   speedMultiplier: number
 }
 
-const RELEASE_MS_BASE = 380
-const SETTLE_MS_BASE = 520
+const TRANSITION_MS_BASE = 900
 
 const store = tinyStore<PageState>({
   currentId: PAGES[0].id,
-  pendingId: null,
+  toId: null,
   phase: 'idle',
-  phaseProgress: 0,
+  progress: 0,
   speedMultiplier: 1
 })
 
@@ -49,38 +49,23 @@ function commit(next: Partial<PageState>) {
 }
 
 function tick() {
-  const now = performance.now()
   const s = store.getState()
-
-  if (s.phase === 'release') {
-    const dur = RELEASE_MS_BASE / Math.max(1, s.speedMultiplier)
-    const progress = Math.min(1, (now - phaseT0) / dur)
+  if (s.phase === 'transitioning') {
+    const dur = TRANSITION_MS_BASE / Math.max(1, s.speedMultiplier)
+    const progress = Math.min(1, (performance.now() - phaseT0) / dur)
     if (progress >= 1) {
-      // commit the switch
-      phaseT0 = now
+      // commit the arrival — toId is now the current page
       commit({
-        currentId: s.pendingId ?? s.currentId,
-        pendingId: null,
-        phase: 'settling',
-        phaseProgress: 0
-      })
-    } else {
-      commit({ phaseProgress: progress })
-    }
-  } else if (s.phase === 'settling') {
-    const dur = SETTLE_MS_BASE / Math.max(1, s.speedMultiplier)
-    const progress = Math.min(1, (now - phaseT0) / dur)
-    if (progress >= 1) {
-      commit({
+        currentId: s.toId ?? s.currentId,
+        toId: null,
         phase: 'idle',
-        phaseProgress: 1,
+        progress: 0,
         speedMultiplier: 1
       })
     } else {
-      commit({ phaseProgress: progress })
+      commit({ progress })
     }
   }
-
   raf = requestAnimationFrame(tick)
 }
 
@@ -94,23 +79,23 @@ export const pageController = {
   dispose() {
     if (raf) { cancelAnimationFrame(raf); raf = 0 }
   },
-  /** Underlying store — components consume via useStore(pageController.store). */
   store,
   getState: store.getState,
   subscribe: store.subscribe,
+
   goTo(id: PageId, opts: { speed?: number } = {}): boolean {
     const s = store.getState()
     if (s.phase !== 'idle' || id === s.currentId) return false
     phaseT0 = performance.now()
     commit({
-      pendingId: id,
-      phase: 'release',
-      phaseProgress: 0,
-      // single source of truth for the speed clamp
+      toId: id,
+      phase: 'transitioning',
+      progress: 0,
       speedMultiplier: Math.max(0.7, Math.min(2.6, opts.speed ?? 1))
     })
     return true
   },
+
   next(opts?: { speed?: number }): boolean {
     if (store.getState().phase !== 'idle') return false
     return pageController.goTo(nextPageId(store.getState().currentId, 1), opts)
