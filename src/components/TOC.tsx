@@ -1,6 +1,6 @@
-import { pageController } from '../lib/pageController'
-import { useStore } from '../lib/useStore'
-import { PAGES } from '../lib/pages'
+import { pageController } from '../flow/pageController'
+import { useStore } from '../flow/useStore'
+import { PAGES } from '../content/pages'
 import styles from './TOC.module.css'
 
 /**

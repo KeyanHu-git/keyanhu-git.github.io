@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
-import { initParticles, type ParticleHandle } from '../lib/particles'
-import { buildTargetField, type TargetField } from '../lib/textTargets'
-import { pageController } from '../lib/pageController'
-import { PAGES, type PageId, type PageDef } from '../lib/pages'
+import { initParticles, type ParticleHandle } from '../engine/particles'
+import { buildTargetField, type TargetField } from '../engine/textTargets'
+import { pageController } from '../flow/pageController'
+import { PAGES, type PageId, type PageDef } from '../content/pages'
 import styles from './BackgroundScene.module.css'
 
 /**
@@ -93,25 +93,7 @@ export default function BackgroundScene() {
     }
   }, [])
 
-  // 2. wheel → next/prev with speed-modulated transition
-  useEffect(() => {
-    let cooldownUntil = 0
-    const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey) return
-      e.preventDefault()
-      const now = performance.now()
-      if (now < cooldownUntil) return
-      if (Math.abs(e.deltaY) < 12) return
-      const speed = Math.abs(e.deltaY) / 60       // clamped inside controller
-      if (e.deltaY > 0) pageController.next({ speed })
-      else              pageController.prev({ speed })
-      cooldownUntil = now + 600
-    }
-    window.addEventListener('wheel', onWheel, { passive: false })
-    return () => window.removeEventListener('wheel', onWheel)
-  }, [])
-
-  // 3. tab hidden → suspend the engine RAF
+  // 2. tab hidden → suspend the engine RAF
   useEffect(() => {
     const onVis = () => handleRef.current?.setActive(!document.hidden)
     document.addEventListener('visibilitychange', onVis)

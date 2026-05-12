@@ -1,28 +1,50 @@
 :root {
-  /* Single visual language — dark cinematic, period. */
-  --bg: #050514;
-  --bg-veil: rgba(5, 5, 20, 0.65);
+  /* ===== Colour ===== */
+  --bg:           #050514;
+  --bg-veil:      rgba(5, 5, 20, 0.65);
 
-  --fg: #f0eee9;
-  --fg-dim: #aaa7a0;
-  --fg-faint: #5e5b54;
-  --fg-mute: #888888;
+  --fg:           #f0eee9;
+  --fg-dim:       #aaa7a0;
+  --fg-faint:     #5e5b54;
+  --fg-mute:      #888888;
 
-  --accent: #d97757;          /* warm rust — particles + italic accents */
-  --accent-soft: #a78bff;     /* dusty purple — secondary energy */
-  --accent-deep: #b0301c;     /* cinnabar — telemetry, marks, links */
+  --accent:       #d97757;      /* warm rust — particles + italic accents */
+  --accent-soft:  #a78bff;      /* dusty purple — secondary energy */
+  --accent-deep:  #b0301c;      /* cinnabar — telemetry, marks, hover links */
 
-  --hairline: rgba(240, 238, 233, 0.08);
-  --hairline-strong: rgba(240, 238, 233, 0.18);
+  /* tokenised rgba for the two accent glows (Agent T audit: high reuse) */
+  --glow-rust:    rgba(217, 119, 87, 0.45);
+  --glow-violet:  rgba(167, 139, 255, 0.70);
 
+  --hairline:         rgba(240, 238, 233, 0.08);
+  --hairline-strong:  rgba(240, 238, 233, 0.18);
+
+  /* ===== Type ===== */
   --serif: 'Fraunces', Georgia, 'Times New Roman', serif;
-  --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --sans:  'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono:  'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* mono tracking — high reuse on small uppercase labels */
+  --track-mono:        0.18em;
+  --track-mono-wide:   0.22em;
+
+  /* ===== Motion ===== */
+  --dur-fast:    220ms;          /* hover / colour transitions */
+  --dur-slower:  240ms;          /* spacing / size shifts */
+  --ease-out:    ease;
+
+  /* ===== Z layers ===== */
+  --z-canvas: 1;          /* particle canvas + backdrop */
+  --z-stage:  2;          /* PageStage HTML overlay */
+  --z-toc:    4;          /* table-of-contents nav */
+  --z-modal: 10;          /* reserved */
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 html, body {
+  height: 100%;
+  overflow: hidden;            /* the whole site is one fixed page */
   background: var(--bg);
   color: var(--fg);
   font-family: var(--sans);
@@ -34,12 +56,10 @@ html, body {
   font-feature-settings: "ss01", "kern", "liga", "onum";
 }
 
-body { overflow-x: hidden; }
-
 a {
   color: inherit;
   text-decoration: none;
-  transition: color 220ms ease;
+  transition: color var(--dur-fast) var(--ease-out);
 }
 
 button {

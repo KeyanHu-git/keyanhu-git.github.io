@@ -15,7 +15,7 @@
  * (a fast wheel flick yields a snappier transition than a slow drag).
  */
 
-import { PAGES, nextPageId, type PageId } from './pages'
+import { PAGES, nextPageId, type PageId } from '../content/pages'
 import { tinyStore } from './tinyStore'
 
 type Phase = 'idle' | 'release' | 'settling'
