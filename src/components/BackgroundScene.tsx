@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { initParticles, type ParticleHandle } from '../engine/particles'
-import { buildTargetField, type TargetField } from '../engine/textTargets'
+import type { TargetField } from '../engine/textTargets'
+import { buildTitleTextField } from '../engine/presets/text'
 import { pageController, type PageState } from '../flow/pageController'
 import { PAGES, type PageId, type PageDef } from '../content/pages'
 import styles from './BackgroundScene.module.css'
@@ -17,29 +18,19 @@ import styles from './BackgroundScene.module.css'
  *     wheel (with speed multiplier) and tab visibility (pauses RAF).
  */
 
-const FONT_MAIN   = (px: number) => `300 ${px}px/0.92 "Fraunces", Georgia, serif`
-const FONT_ITALIC = (px: number) => `italic 300 ${px}px/0.92 "Fraunces", Georgia, serif`
-
-function fontPxFor(text: string): number {
-  const base = Math.min(window.innerWidth * 0.13, 200)
-  if (text.length > 11) return base * 0.78
-  if (text.length > 8)  return base * 0.92
-  return base
+async function buildPageField(def: PageDef, viewportWidth: number): Promise<TargetField> {
+  return buildTitleTextField({
+    text: def.title,
+    italic: def.italic,
+    italicSuffix: def.italicSuffix,
+  }, viewportWidth)
 }
 
-async function buildPageField(def: PageDef): Promise<TargetField> {
-  const fontPx = fontPxFor(def.title + (def.italicSuffix ?? ''))
-  return buildTargetField({
-    text: def.title,
-    font: def.italic ? FONT_ITALIC(fontPx) : FONT_MAIN(fontPx),
-    italicSuffix: def.italicSuffix
-      ? { text: def.italicSuffix, font: FONT_ITALIC(fontPx) }
-      : undefined,
-    maxWidth: Math.min(window.innerWidth * 0.92, 1400),
-    lineHeight: fontPx * 0.95,
-    density: 0.6,
-    maxPoints: 2400
-  })
+async function buildAllPageFields(viewportWidth: number): Promise<Map<PageId, TargetField>> {
+  const entries = await Promise.all(
+    PAGES.map(async (p) => [p.id, await buildPageField(p, viewportWidth)] as const)
+  )
+  return new Map(entries)
 }
 
 export default function BackgroundScene() {
@@ -55,35 +46,70 @@ export default function BackgroundScene() {
 
     let cancelled = false
     let unsub: (() => void) | undefined
+    let resizeTimer = 0
+    let rebuildSeq = 0
+    let fieldWidth = window.innerWidth
+
+    const apply = (s: PageState) => {
+      const currentField = fieldsRef.current.get(s.currentId) ?? null
+      const nextField = s.toId ? (fieldsRef.current.get(s.toId) ?? null) : null
+      handle.setStage({
+        currentField,
+        nextField,
+        transition: s.phase === 'transitioning' ? s.progress : 0,
+        cx: window.innerWidth / 2,
+        cy: window.innerHeight * 0.42,
+        bind: 1
+      })
+    }
+
+    const refreshStage = () => apply(pageController.getState())
+
+    const rebuildFieldsForViewport = async (viewportWidth: number) => {
+      const seq = ++rebuildSeq
+      const nextFields = await buildAllPageFields(viewportWidth)
+      if (cancelled || seq !== rebuildSeq) return
+      fieldsRef.current = nextFields
+      fieldWidth = viewportWidth
+      refreshStage()
+    }
+
+    const scheduleResizeRefresh = () => {
+      refreshStage()
+      if (resizeTimer) window.clearTimeout(resizeTimer)
+      resizeTimer = window.setTimeout(() => {
+        resizeTimer = 0
+        const nextWidth = window.innerWidth
+        if (Math.abs(nextWidth - fieldWidth) < 2) {
+          refreshStage()
+          return
+        }
+        void rebuildFieldsForViewport(nextWidth)
+      }, 140)
+    }
 
     const wireUp = async () => {
-      const entries = await Promise.all(
-        PAGES.map(async (p) => [p.id, await buildPageField(p)] as const)
-      )
+      const initialWidth = window.innerWidth
+      const initialFields = await buildAllPageFields(initialWidth)
       if (cancelled) return
-      for (const [id, field] of entries) fieldsRef.current.set(id, field)
+      fieldsRef.current = initialFields
+      fieldWidth = initialWidth
 
       pageController.init()
 
-      const apply = (s: PageState) => {
-        const currentField = fieldsRef.current.get(s.currentId) ?? null
-        const nextField = s.toId ? (fieldsRef.current.get(s.toId) ?? null) : null
-        handle.setStage({
-          currentField,
-          nextField,
-          transition: s.phase === 'transitioning' ? s.progress : 0,
-          cx: window.innerWidth / 2,
-          cy: window.innerHeight * 0.42,
-          bind: 1
-        })
-      }
       apply(pageController.getState())
       unsub = pageController.subscribe(apply)
+      window.addEventListener('resize', scheduleResizeRefresh)
+      if (Math.abs(window.innerWidth - fieldWidth) >= 2) {
+        void rebuildFieldsForViewport(window.innerWidth)
+      }
     }
     void wireUp()
 
     return () => {
       cancelled = true
+      if (resizeTimer) window.clearTimeout(resizeTimer)
+      window.removeEventListener('resize', scheduleResizeRefresh)
       unsub?.()
       pageController.dispose()
       handle.dispose()
@@ -98,9 +124,14 @@ export default function BackgroundScene() {
     return () => document.removeEventListener('visibilitychange', onVis)
   }, [])
 
+  const debug = typeof window !== 'undefined' && (
+    !!(window as unknown as { __BUTTERFLY_DEBUG?: unknown }).__BUTTERFLY_DEBUG ||
+    new URLSearchParams(window.location.search).get('debug') === 'butterfly'
+  )
+
   return (
     <div className={styles.wrap} aria-hidden="true">
-      <div className={styles.backdrop} />
+      {!debug && <div className={styles.backdrop} />}
       <canvas ref={canvasRef} className={styles.canvas} />
     </div>
   )

@@ -1,0 +1,110 @@
+// Moved from particles.ts (per-particle target/force/integrate inner body)
+//
+// What's here: flow-field force, target-binding spring, mouse repel, damping, integrator, edge wrap.
+// What's NOT here: target resolution (that runs before this; title/butterfly targets resolved in loop.ts).
+
+import type { Particle } from '../core/types'
+
+export interface ForcesContext {
+  /** Resolved absolute target x (only used if hasAbsTarget). */
+  atx: number
+  /** Resolved absolute target y. */
+  aty: number
+  /** Whether the particle has an absolute target this frame. */
+  hasAbsTarget: boolean
+  /** Sampled flow-field vector at the particle's position. */
+  fx: number
+  fy: number
+  /** Smoothed bind value (0..1). */
+  bindCur: number
+  /** True iff a nextField transition is in progress. */
+  inFlight: boolean
+  /** Mouse position (off-screen sentinel: -1e6). */
+  mouseX: number
+  mouseY: number
+  /** Viewport pixel dimensions (for wrap-around). */
+  W: number
+  H: number
+}
+
+/** Compute per-particle acceleration, integrate velocity + position,
+ *  and apply wrap-around for non-butterfly pools.
+ *
+ *  Behaviour identical to the inlined body in the legacy render() loop.
+ *  Wrap-around is intentionally gated on `p.src !== 'butterfly'` —
+ *  butterfly wing targets can briefly leave the viewport on flap
+ *  extension, and wrapping would teleport them across the screen and
+ *  produce a phantom "ghost wing" (N9 fix). */
+export function applyParticleForces(p: Particle, ctx: ForcesContext): void {
+  const isTitle     = p.src === 'title'
+  const isButterfly = p.src === 'butterfly'
+
+  let ax = 0, ay = 0
+  if (ctx.hasAbsTarget) {
+    const dx = ctx.atx - p.x
+    const dy = ctx.aty - p.y
+    // Per-source force profile:
+    //   title     — crisp binding, ramps with bindCur, kicks at transition
+    //   butterfly — very loose binding so the cloud reads as scattered
+    //               points wandering on the envelope, not a solid shape
+    let stiff: number, driftBlend: number, bScale: number
+    if (isButterfly) {
+      stiff = 0.022
+      driftBlend = 0.20      // strong flow component → wandering haze
+      bScale = 1
+    } else {
+      stiff = 0.05 + ctx.bindCur * 0.025 + (ctx.inFlight ? 0.04 : 0)
+      driftBlend = (1 - ctx.bindCur) * (1 - ctx.bindCur) * 0.4
+      bScale = ctx.bindCur
+    }
+    ax = dx * stiff * bScale + ctx.fx * driftBlend
+    ay = dy * stiff * bScale + ctx.fy * driftBlend
+  } else {
+    // noise pool (and title pool when no field yet): pure flow drift
+    const hxF = (p.hx - p.x) * 0.0015
+    const hyF = (p.hy - p.y) * 0.0015
+    ax = ctx.fx * 0.5 + hxF
+    ay = ctx.fy * 0.5 + hyF
+  }
+
+  // mouse interaction — only title reacts strongly to repel
+  const mdx = ctx.mouseX - p.x
+  const mdy = ctx.mouseY - p.y
+  const m2 = mdx * mdx + mdy * mdy
+  if (m2 < 22000) {
+    const inv = 1 / (m2 + 60)
+    if (isTitle && ctx.bindCur > 0.5) {
+      ax -= mdx * inv * 65
+      ay -= mdy * inv * 65
+    } else {
+      ax += mdx * inv * 22
+      ay += mdy * inv * 22
+    }
+  }
+
+  // damping. Butterfly stays loose; title tightens once converged.
+  let damp: number
+  if (isButterfly) damp = 0.90
+  else if (isTitle && ctx.bindCur > 0.5)
+    damp = ctx.inFlight ? 0.78 : 0.92 - (ctx.bindCur - 0.5) * 0.2
+  else damp = 0.92
+  p.vx = p.vx * damp + ax
+  p.vy = p.vy * damp + ay
+  p.x += p.vx
+  p.y += p.vy
+
+  // Wrap-around: title & noise pools only. Butterfly particles must
+  // NOT wrap — their wing targets can briefly leave the viewport when
+  // body trajectory + flap extension push outward, and wrapping would
+  // teleport the particle to the opposite edge where it then chases
+  // its target back across the screen, producing a phantom "ghost
+  // wing" flapping in sync with the real one. Letting them sit
+  // offscreen for a frame or two is correct — the target pulls them
+  // back naturally as the body orbits.
+  if (p.src !== 'butterfly') {
+    if (p.x < -30) p.x = ctx.W + 30
+    if (p.x > ctx.W + 30) p.x = -30
+    if (p.y < -30) p.y = ctx.H + 30
+    if (p.y > ctx.H + 30) p.y = -30
+  }
+}
