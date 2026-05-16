@@ -90,6 +90,11 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     fboA: makeFbo(gl, 1, 1),
     fboB: makeFbo(gl, 1, 1),
   }
+  canvas.width = viewport.pixW
+  canvas.height = viewport.pixH
+  canvas.style.width = viewport.W + 'px'
+  canvas.style.height = viewport.H + 'px'
+
   destroyFbo(gl, viewport.fboA); destroyFbo(gl, viewport.fboB)
   viewport.fboA = makeFbo(gl, viewport.pixW, viewport.pixH)
   viewport.fboB = makeFbo(gl, viewport.pixW, viewport.pixH)
@@ -109,7 +114,8 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     bind: 0,
     currentField: null,
     nextField: null,
-    transition: 0
+    transition: 0,
+    entryProgress: debugFreeze ? 1 : 0
   }
 
   const particles = allocateParticles(viewport.W, viewport.H)
@@ -120,6 +126,8 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   const mouse = { x: -1e6, y: -1e6 }
 
   const resize = () => {
+    const prevW = Math.max(1, viewport.W)
+    const prevH = Math.max(1, viewport.H)
     viewport.W = window.innerWidth
     viewport.H = window.innerHeight
     viewport.pixW = Math.max(1, Math.floor(viewport.W * dpr))
@@ -137,9 +145,21 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       else gl.clearColor(5 / 255, 6 / 255, 18 / 255, 1)
       gl.clear(gl.COLOR_BUFFER_BIT)
     }
+    const sx = viewport.W / prevW
+    const sy = viewport.H / prevH
     for (const p of particles) {
+      p.x *= sx
+      p.y *= sy
+      p.vx *= sx
+      p.vy *= sy
       p.hx = Math.random() * viewport.W
       p.hy = Math.random() * viewport.H
+      p.introX *= sx
+      p.introY *= sy
+      p.ltxFrom *= sx
+      p.ltyFrom *= sy
+      p.ltxTo *= sx
+      p.ltyTo *= sy
     }
   }
   const ro = new ResizeObserver(resize)
@@ -161,6 +181,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       if (s.cy !== undefined) stage.cy = s.cy
       if (s.bind !== undefined) stage.bind = s.bind
       if (s.transition !== undefined) stage.transition = s.transition
+      if (s.entryProgress !== undefined) stage.entryProgress = s.entryProgress
       if (s.currentField !== undefined) stage.currentField = s.currentField
       if (s.nextField !== undefined) stage.nextField = s.nextField
     },

@@ -24,6 +24,8 @@ import { bodyPose, updateBodyPose } from '../motion/pose'
 import { butterflyTarget, type ButterflyContext, type ButterflyOut } from '../butterfly/target'
 import { applyWingPattern, type PatternDrawAttrs } from '../butterfly/pattern'
 import { SPINE_HALF, FW_ROOT_Z, HW_ROOT_Z } from '../butterfly/constants'
+import { createWingWakeContext, sampleWingWake, type WingWakeSample } from './wingWake'
+import { introProgress, sampleIntroWeights, smoothstep } from '../intro/timeline'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -80,11 +82,13 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   const t0 = performance.now()
 
   const data = new Float32Array(COUNT * STRIDE)
-
   let bindCur = 0
   let lastCurrentField: TargetField | null = null
   let lastNextField: TargetField | null = null
-
+  let introStarted = false
+  let introStart = 0
+  let introDone = !!debugFreeze
+  let introDoneEventSent = !!debugFreeze
   const flow = (x: number, y: number, t: number): [number, number] => {
     const a = 0.0035
     return [
@@ -106,8 +110,23 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     W: 0, H: 0,
     scatterEnabled: !debugFreeze
   }
+  const introBfCtx: ButterflyContext = {
+    bx: 0, by: 0, bz: 0,
+    R: bodyPose.R,
+    yawRate: 0, pitch: 0,
+    flapPhi: 0,
+    W: 0, H: 0,
+    scatterEnabled: !debugFreeze
+  }
   const patternAttrs: PatternDrawAttrs = {
     r: 0, g: 0, b: 0, drawSize: 0, patternAlphaMul: 1
+  }
+  const wingWakeSample: WingWakeSample = { x: 0, y: 0, energy: 0 }
+
+  const notifyIntroDone = () => {
+    if (introDoneEventSent) return
+    introDoneEventSent = true
+    window.dispatchEvent(new CustomEvent('keyan:intro-done'))
   }
 
   const render = () => {
@@ -146,6 +165,25 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const foxNext = nf ? stage.cx - nf.width / 2 : fox
     const foyNext = nf ? stage.cy - nf.height / 2 : foy
     const inFlight = nf !== null
+    const flightEase = inFlight ? 1 : 0
+    if (!introStarted && cf) {
+      introStarted = true
+      introStart = t
+    }
+    const intro = introDone
+      ? sampleIntroWeights(true, Number.POSITIVE_INFINITY)
+      : sampleIntroWeights(introStarted, t - introStart)
+    if (!debugFreeze && !introDone && introStarted && !intro.active) {
+      introDone = true
+      notifyIntroDone()
+    }
+    // Title ink is now a pure function of transport progress. It starts
+    // strengthening halfway through a title morph, so brightness and grain
+    // finish before commit instead of popping after the shape has arrived.
+    const titleTransportInk = inFlight
+      ? 0.86 + 0.14 * smoothstep(0.50, 1, stage.transition)
+      : 1
+    const entryProgress = Math.max(0, Math.min(1, stage.entryProgress))
 
     // Flap phase + body pose once per frame. Order matters: pose
     // reads from flapState for the lift bob.
@@ -162,6 +200,22 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     bfCtx.flapPhi = flapState.phi
     bfCtx.W = viewport.W
     bfCtx.H = viewport.H
+    bfCtx.scatterEnabled = !debugFreeze
+    introBfCtx.bx = bodyPose.x
+    introBfCtx.by = bodyPose.y
+    introBfCtx.bz = bodyPose.z
+    introBfCtx.R = bodyPose.R
+    introBfCtx.yawRate = bodyPose.yawRate
+    introBfCtx.pitch = bodyPose.pitch
+    introBfCtx.flapPhi = flapState.phi
+    introBfCtx.W = viewport.W
+    introBfCtx.H = viewport.H
+    introBfCtx.scatterEnabled = bfCtx.scatterEnabled
+    const wingWakeCtx = createWingWakeContext(bodyPose, flapState.phi, viewport.W, viewport.H)
+    const introButterflyHandoff = intro.active ? introProgress(intro.elapsed, 2.08, 0.82, 0) : 1
+    const butterflyCx = wingWakeCtx.cx
+    const butterflyCy = wingWakeCtx.cy
+    const butterflyScale = wingWakeCtx.scale
 
     // Cross-pool interactions (currently no-op; extension hook).
     runInteractions(particles, t)
@@ -185,6 +239,19 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       const isTitle     = p.src === 'title'
       const isButterfly = p.src === 'butterfly'
       const isNoise     = p.src === 'noise'
+      let titleWake = 0
+      let noiseWake = 0
+      let windX = 0
+      let windY = 0
+
+      if (isNoise && (!intro.active || intro.butterflyMaterial > 0.65)) {
+        sampleWingWake(wingWakeCtx, p.x, p.y, p.depth, p.hueSeed, t, wingWakeSample)
+        noiseWake = wingWakeSample.energy
+        windX = wingWakeSample.x
+        windY = wingWakeSample.y
+      }
+      let introTitleForm = 1
+      let introButterflyForm = 1
 
       // resolved absolute target — depends on source
       let atx = 0, aty = 0
@@ -196,26 +263,105 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         const atyFrom = foy + p.ltyFrom
         const atxTo   = foxNext + p.ltxTo
         const atyTo   = foyNext + p.ltyTo
-        atx = atxFrom + (atxTo - atxFrom) * pT
-        aty = atyFrom + (atyTo - atyFrom) * pT
+        if (inFlight) {
+          atx = atxFrom + (atxTo - atxFrom) * pT
+          aty = atyFrom + (atyTo - atyFrom) * pT
+        } else {
+          atx = atxFrom
+          aty = atyFrom
+        }
         hasAbsTarget = true
       } else if (isButterfly) {
-        butterflyTarget(p, t, bfCtx, wingFrame)
-        atx = wingFrame.x
-        aty = wingFrame.y
-        bfScale = wingFrame.scale
+        if (intro.active) {
+          butterflyTarget(p, t, introBfCtx, wingFrame)
+          const introBx = wingFrame.x
+          const introBy = wingFrame.y
+          const introScale = wingFrame.scale
+          butterflyTarget(p, t, bfCtx, wingFrame)
+          const handoff = introButterflyHandoff
+          atx = introBx + (wingFrame.x - introBx) * handoff
+          aty = introBy + (wingFrame.y - introBy) * handoff
+          bfScale = introScale + (wingFrame.scale - introScale) * handoff
+        } else {
+          butterflyTarget(p, t, bfCtx, wingFrame)
+          atx = wingFrame.x
+          aty = wingFrame.y
+          bfScale = wingFrame.scale
+        }
         hasAbsTarget = true
       }
 
-      // Settled breathing — micro organic drift after title particles land
-      if (isTitle && cf && bindCur > 0.3 && pT < 0.05) {
-        const phase = p.hueSeed * 47.3
-        const fx2 = 0.55 + p.hueSeed * 0.5
-        const fy2 = 0.62 + (1 - p.hueSeed) * 0.5
+      // Persistent title flow — keep the letter field alive during morphs.
+      const breathPhase = p.hueSeed * 47.3
+      const breathFx = 0.55 + p.hueSeed * 0.5
+      const breathFy = 0.62 + (1 - p.hueSeed) * 0.5
+      let breathX = 0
+      let breathY = 0
+
+      if (isTitle && cf && bindCur > 0.3) {
         const settle = (bindCur - 0.3) / 0.7
-        const amp = 2.6 * settle
-        atx += Math.sin(t * fx2 + phase)        * amp
-        aty += Math.cos(t * fy2 + phase * 1.13) * amp
+        const morphFlow = intro.active
+          ? 1
+          : inFlight
+            ? 0.86 + 0.14 * smoothstep(0.32, 1, stage.transition)
+            : 1
+        const amp = 2.6 * settle * morphFlow
+        breathX = Math.sin(t * breathFx + breathPhase) * amp
+        breathY = Math.cos(t * breathFy + breathPhase * 1.13) * amp
+        atx += breathX
+        aty += breathY
+      }
+
+      if (intro.active && (isTitle || isButterfly)) {
+        const introScale = 1 + p.introDepth * 0.055 +
+          Math.sin(t * 0.24 + p.hueSeed * 13.0) * 0.018
+        const depth = Math.abs(p.introDepth)
+        const drift = 12 + depth * 22
+        const eddy = 5 + p.hueSeed * 9
+        const latentX = viewport.W * 0.5 + (p.introX - viewport.W * 0.5) * introScale +
+          Math.sin(t * 0.72 + p.hueSeed * 41.0) * drift +
+          Math.sin(t * 1.15 + p.introDepth * 9.0 + p.hueSeed * 7.0) * eddy
+        const latentY = viewport.H * 0.5 + (p.introY - viewport.H * 0.5) * introScale +
+          Math.cos(t * 0.64 + p.hueSeed * 37.0) * drift +
+          Math.cos(t * 1.02 + p.introDepth * 11.0 + p.hueSeed * 5.0) * eddy
+
+        if (isTitle) {
+          introTitleForm = hasAbsTarget
+            ? introProgress(intro.elapsed, 0.52, 1.92, p.introDelay * 0.72)
+            : 0
+          atx = latentX + (atx - latentX) * introTitleForm
+          aty = latentY + (aty - latentY) * introTitleForm
+          const loose = Math.pow(1 - introTitleForm, 1.35) * 11.5
+          const wakeable = smoothstep(1.35, 2.45, intro.elapsed)
+          atx += (Math.sin(t * 1.18 + breathPhase) * 0.78 + Math.sin(t * 0.53 + p.hueSeed * 71.0) * 0.22) * loose
+          aty += (Math.cos(t * 1.03 + breathPhase * 1.13) * 0.72 + Math.cos(t * 0.49 + p.hueSeed * 67.0) * 0.28) * loose
+          atx += breathX * wakeable * 0.35
+          aty += breathY * wakeable * 0.35
+          hasAbsTarget = true
+        } else {
+          introButterflyForm = introProgress(intro.elapsed, 0.78, 1.72, p.introDelay * 0.82)
+          atx = latentX + (atx - latentX) * introButterflyForm
+          aty = latentY + (aty - latentY) * introButterflyForm
+          bfScale = 1 + (bfScale - 1) * introButterflyForm
+          hasAbsTarget = true
+        }
+      }
+
+      const titleWakeGate = intro.active ? smoothstep(1.35, 2.50, intro.elapsed) : 1
+      if (titleWakeGate > 0.02 && isTitle && cf) {
+        const wakeRx = Math.min(390, Math.max(190, viewport.W * 0.22)) * butterflyScale
+        const wakeRy = Math.min(168, Math.max(78, viewport.H * 0.125)) * butterflyScale
+        const wakeDx = (p.x - butterflyCx) / wakeRx
+        const wakeDy = (p.y - butterflyCy) / wakeRy
+        const wakeD2 = wakeDx * wakeDx + wakeDy * wakeDy
+        if (wakeD2 < 2.8) {
+          const rawWake = Math.exp(-wakeD2 * 1.55)
+          const flapGate = 0.72 + 0.28 * Math.abs(Math.sin(flapState.phi))
+          titleWake = rawWake * flapGate * titleWakeGate
+          const introLift = intro.active ? 1.25 : 1
+          atx += -wakeDy * titleWake * 0.92 * introLift
+          aty +=  wakeDx * titleWake * 0.58 * introLift
+        }
       }
 
       // Forces, integrate, wrap (N9 fix: butterfly does not wrap).
@@ -223,10 +369,31 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         atx, aty, hasAbsTarget,
         fx, fy,
         bindCur, inFlight,
+        flightEase,
         mouseX: mouse.x, mouseY: mouse.y,
-        W: viewport.W, H: viewport.H
+        W: viewport.W, H: viewport.H,
+        windX, windY
       })
 
+      if (!intro.active && inFlight && isTitle && hasAbsTarget) {
+        const follow = 0.012 + smoothstep(0.35, 1, pT) * 0.046
+        p.x += (atx - p.x) * follow
+        p.y += (aty - p.y) * follow
+        const damp = 1 - follow * 0.42
+        p.vx *= damp
+        p.vy *= damp
+      }
+
+      if (intro.active && isTitle && hasAbsTarget) {
+        const settlePull = smoothstep(2.22, 3.0, intro.elapsed) * 0.028
+        if (settlePull > 0) {
+          p.x += (atx - p.x) * settlePull
+          p.y += (aty - p.y) * settlePull
+          const damp = 1 - settlePull * 0.45
+          p.vx *= damp
+          p.vy *= damp
+        }
+      }
       const isSpine    = isButterfly && p.bKind === 1
       const isAntenna  = isButterfly && p.bKind === 2
       const isWing     = isButterfly && p.bKind === 0
@@ -253,14 +420,30 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       let r = hue[0], g = hue[1], b = hue[2]
       let energy = 0.4
       let drawSize = p.size
+      let titleMaterial = 1
+      if (isTitle) {
+        if (intro.active) {
+          const m = Math.max(introTitleForm, intro.titleMaterial * 0.72)
+          titleMaterial = smoothstep(0.16, 1, m)
+        } else {
+          titleMaterial = titleTransportInk
+        }
+      }
       if (hasAbsTarget) {
         const ddx = atx - p.x
         const ddy = aty - p.y
         const d2 = ddx * ddx + ddy * ddy
         const closeness = Math.exp(-d2 * 0.0015)
         const driver = isButterfly ? 1 : bindCur
-        energy = 0.42 + 0.62 * closeness * driver
-        if (isTitle && closeness > 0.8 && driver > 0.85) drawSize = p.size * 1.25
+        energy = 0.42 + 0.58 * closeness * driver
+        if (isTitle) {
+          const focus = 0.82 + 0.18 * smoothstep(0.20, 0.96, closeness)
+          const driverRamp = smoothstep(0.36, 1, driver)
+          const ink = titleMaterial * driverRamp
+          energy = Math.min(1.0, 0.38 + 0.42 * driver * focus + 0.13 * ink)
+          drawSize = p.size * (1 + 0.050 * ink)
+          titleMaterial = ink
+        }
       }
 
       // Butterfly atmospheric perspective: depth scales size. Spine /
@@ -295,13 +478,65 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         energy = Math.min(1.0, energy + motion * 0.28)
       }
 
+      if (isTitle && titleWake > 0.015) {
+        const shimmer = Math.min(1, titleWake)
+        const cool = PALETTE[4]
+        const warm = PALETTE[1]
+        const mix = 0.052 * shimmer
+        const glint = 0.040 * shimmer * (0.5 + 0.5 * Math.sin(t * 5.0 + p.hueSeed * 19.0))
+        const tr = cool[0] * 0.65 + warm[0] * 0.35
+        const tg = cool[1] * 0.65 + warm[1] * 0.35
+        const tb = cool[2] * 0.65 + warm[2] * 0.35
+        r += (tr - r) * mix
+        g += (tg - g) * mix
+        b += (tb - b) * mix
+        energy = Math.min(1.0, energy + shimmer * 0.065 + glint)
+        drawSize *= 1 + shimmer * 0.035
+      }
+
+      if (isNoise && noiseWake > 0.02) {
+        const gust = Math.min(1, noiseWake)
+        const cool = PALETTE[5]
+        const warm = PALETTE[1]
+        const mix = 0.015 * gust
+        const tr = cool[0] * 0.55 + warm[0] * 0.45
+        const tg = cool[1] * 0.55 + warm[1] * 0.45
+        const tb = cool[2] * 0.55 + warm[2] * 0.45
+        r += (tr - r) * mix
+        g += (tg - g) * mix
+        b += (tb - b) * mix
+        drawSize *= 1 + gust * 0.02
+      }
+
+      if (intro.active) {
+        const latentHue = pickHue((p.hueSeed * 0.53 + 0.23) % 1)
+        if (isTitle) {
+          const m = Math.max(introTitleForm, intro.titleMaterial * 0.72)
+          r = latentHue[0] + (r - latentHue[0]) * m
+          g = latentHue[1] + (g - latentHue[1]) * m
+          b = latentHue[2] + (b - latentHue[2]) * m
+          energy *= 0.38 + 0.62 * m
+          drawSize *= 0.60 + 0.40 * smoothstep(0.25, 1, m)
+        } else if (isButterfly) {
+          const m = Math.max(introButterflyForm, intro.butterflyMaterial * 0.76)
+          r = latentHue[0] + (r - latentHue[0]) * m
+          g = latentHue[1] + (g - latentHue[1]) * m
+          b = latentHue[2] + (b - latentHue[2]) * m
+          energy *= 0.38 + 0.62 * m
+          drawSize *= 0.78 + 0.22 * m
+        } else if (isNoise) {
+          energy *= 0.82
+        }
+      }
+
       // Per-source alpha cap.
       let alphaCap: number
       if (isAntenna) alphaCap = 0.42
       else if (isSpine) alphaCap = 0.38
       else if (isJunction) alphaCap = 0.38
       else if (isButterfly) alphaCap = 0.34
-      else if (isNoise) alphaCap = 0.22
+      else if (isNoise) alphaCap = 0.22 + noiseWake * 0.01
+      else if (isTitle) alphaCap = 0.78 + 0.15 * titleMaterial
       else alphaCap = 0.95
 
       let bindAlpha: number
@@ -317,6 +552,36 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
 
       let alpha = Math.min(alphaCap, energy) * bindAlpha * tipFalloff * patternAlphaMul
+      if (intro.active) {
+        if (isTitle) {
+          const titleInk = smoothstep(0.08, 1, introTitleForm)
+          alpha *= 0.22 + titleInk * 0.78
+        }
+        else if (isButterfly) alpha *= 0.24 + introButterflyForm * 0.76
+        else if (isNoise) alpha *= 0.86
+      }
+      if (!debugFreeze) {
+        const foreground = 1 - entryProgress
+        if (isButterfly) {
+          alpha = Math.min(0.98, alpha * (0.78 + foreground * 0.90))
+          drawSize *= 1 + foreground * 0.16
+
+          if (cf && entryProgress > 0.001) {
+            const padX = Math.min(120, Math.max(48, cf.width * 0.08))
+            const padY = Math.min(92, Math.max(42, cf.height * 0.55))
+            const left = fox - padX
+            const right = fox + cf.width + padX
+            const top = foy - padY
+            const bottom = foy + cf.height + padY
+            const dx = p.x < left ? left - p.x : (p.x > right ? p.x - right : 0)
+            const dy = p.y < top ? top - p.y : (p.y > bottom ? p.y - bottom : 0)
+            const dist = Math.hypot(dx, dy)
+            const titleLayer = (1 - smoothstep(0, 135, dist)) * entryProgress
+            alpha *= 1 - titleLayer * 0.62
+            drawSize *= 1 - titleLayer * 0.18
+          }
+        }
+      }
 
       // Debug-freeze: hide title/noise pools, ignore atmospheric depth-alpha
       // attenuation on butterfly so silhouette is unambiguous.
@@ -326,8 +591,16 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         else { alpha = Math.min(0.98, (0.70 + 0.30 * energy) * patternAlphaMul * tipFalloff) }
       }
 
-      data[o++] = p.x
-      data[o++] = p.y
+      let renderX = p.x
+      let renderY = p.y
+      if (!debugFreeze && !intro.active && isTitle && hasAbsTarget && inFlight) {
+        const visualLock = smoothstep(0.26, 0.96, pT) * 0.54
+        renderX = p.x + (atx - p.x) * visualLock
+        renderY = p.y + (aty - p.y) * visualLock
+      }
+
+      data[o++] = renderX
+      data[o++] = renderY
       data[o++] = alpha < 0.02 ? 0 : outSize * 5  // sprite radius
       data[o++] = r / 255
       data[o++] = g / 255
@@ -351,7 +624,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // touch to let the trails draw the particle paths.
     // Idle: tighter fade so converged characters stay crisp.
     const inFlightFade = inFlight ? 0.06 : 0
-    const fadeMul = debugFreeze ? 0 : Math.max(0.40, 0.88 - inFlightFade)
+    const introFade = intro.active ? 0.025 : 0
+    const fadeMul = debugFreeze ? 0 : Math.max(0.40, 0.88 - inFlightFade - introFade)
     gl.uniform1f(glState.uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)

@@ -28,11 +28,11 @@ export const WING_RAKE   = 0.08
 // Forewing: larger, triangular, sub-falcate apex; root forward on thorax.
 // Hindwing: smaller, rounded fan; root rear on thorax; partial overlap
 // with forewing inner-trailing region.
-export const FW_SPAN     = 0.74
-export const FW_CHORD    = 0.30
+export const FW_SPAN     = 0.72
+export const FW_CHORD    = 0.38
 export const FW_ROOT_Z   = FOREWING_ROOT_Z
-export const HW_SPAN     = 0.60
-export const HW_CHORD    = 0.28
+export const HW_SPAN     = 0.61
+export const HW_CHORD    = 0.32
 export const HW_ROOT_Z   = HINDWING_ROOT_Z
 // Monarch body geometry: total length ≈ 0.28 × wingspan.
 export const SPINE_HALF  = 0.077                 // ≈ 0.28 × WING_SPAN / 2
@@ -42,9 +42,9 @@ export const SPINE_WIGGLE = 0.006                // organic-body breathing ampli
 // Junction halo — soft thorax fuzz bridging body and wing roots.
 // Two gaussian z-clusters centred at FW/HW roots, radial spray from
 // thorax surface outward to JUNCTION_RAD_MAX with inner-density bias.
-export const JUNCTION_N         = 60
-export const JUNCTION_SIGMA_Z   = 0.020
-export const JUNCTION_RAD_MAX   = 0.022
+export const JUNCTION_N         = 88
+export const JUNCTION_SIGMA_Z   = 0.026
+export const JUNCTION_RAD_MAX   = 0.030
 
 // Antennae — short, soft, elegant.
 export const ANT_LEN       = 0.090               // ≈ 0.58 × body length

@@ -25,9 +25,17 @@ export interface Particle {
   y: number
   vx: number
   vy: number
+  /** Depth in the ambient field. Positive is farther from the camera. */
+  depth: number
   hx: number
   hy: number
   src: SourceKind
+
+  // --- intro-pool fields ---
+  introX: number
+  introY: number
+  introDepth: number
+  introDelay: number
 
   // --- title-pool fields ---
   /** Local target inside the *current* field (re-shuffled on identity change). */
@@ -73,6 +81,8 @@ export interface ParticleStage {
   nextField: TargetField | null
   /** 0 = still on currentField; 1 = arrived on nextField. */
   transition: number
+  /** First-screen entry progress: 0 = butterfly foreground, title behind; 1 = title surfaced. */
+  entryProgress: number
 }
 
 export interface ParticleHandle {

@@ -18,7 +18,7 @@ export const BUTTERFLY_N = Math.floor(COUNT * BUTTERFLY_FRAC)
 //   [SPINE_N+ANT_N,              SPINE_N+ANT_N+JUNCTION_N)    — junction halo
 //   [SPINE_N+ANT_N+JUNCTION_N,   BUTTERFLY_N)                 — wings
 // Body is intentionally tiny; antennae are a small structural cue;
-// junction halo (~60) is a soft thorax fuzz bridging body and wing.
+// junction halo is a soft thorax fuzz bridging body and wing.
 export const SPINE_N = 90
 export const ANT_N   = 40
 export { JUNCTION_N }
@@ -55,32 +55,42 @@ export function allocateParticles(W: number, H: number): Particle[] {
       bWing = (wingIdx < wingTotal * 0.60) ? 0 : 1
     }
 
-    // Size band per source:
-    //   title     — 0.55..1.60 (bold, foreground)
-    //   butterfly — 0.38..0.73 (light haze, depth-scaled at render time)
-    //   noise     — 0.55..1.60 (original substrate density)
+    // Size band per source. Title stays finer than the ambient
+    // substrate; thickness is introduced later as a material transition.
     const baseSize = src === 'butterfly'
       ? 1.10 + Math.random() * 0.70
-      : 0.55 + Math.random() * 1.05
+      : src === 'title'
+        ? 0.42 + Math.random() * 0.88
+        : 0.55 + Math.random() * 1.05
 
     // Lock wing particles to rust/orange palette indices (0-2) for Monarch read.
     // Spine, antennae, and other pools keep full-spectrum random hue.
     const isWingParticle = src === 'butterfly' && bKind === 0
     const hueSeed = isWingParticle ? Math.random() * 0.42 : Math.random()
+    const introX = Math.random() * W
+    const introY = Math.random() * H
+    const introDepth = Math.random() * 1.6 - 0.8
+    const depth = src === 'noise' ? introDepth : 0
+    const introVelocity = src === 'butterfly' ? 1.25 : 1.05
 
     particles.push({
-      x: Math.random() * W,
-      y: Math.random() * H,
-      vx: (Math.random() - 0.5) * 0.6,
-      vy: (Math.random() - 0.5) * 0.6,
+      x: introX,
+      y: introY,
+      vx: (Math.random() - 0.5) * introVelocity,
+      vy: (Math.random() - 0.5) * introVelocity,
+      depth,
       hx: Math.random() * W,
       hy: Math.random() * H,
       src,
+      introX,
+      introY,
+      introDepth,
+      introDelay: Math.random() * 0.42,
       ltxFrom: 0, ltyFrom: 0,
       ltxTo: 0,   ltyTo: 0,
       hueSeed,
       size: baseSize,
-      startDelay: Math.random() * 0.32,
+      startDelay: Math.pow(Math.random(), 1.35) * 0.24,
       bKind,
       bSide,
       bU: Math.random(),

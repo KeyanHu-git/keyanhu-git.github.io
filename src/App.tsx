@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import BackgroundScene from './components/BackgroundScene'
 import PageStage from './components/PageStage'
 import TOC from './components/TOC'
@@ -22,11 +22,40 @@ function isButterflyDebug(): boolean {
 
 export default function App() {
   const debug = isButterflyDebug()
+  const [introDone, setIntroDone] = useState(debug)
+  const [entered, setEntered] = useState(debug)
+
   useEffect(() => {
-    if (debug) return
+    if (debug) {
+      setIntroDone(true)
+      setEntered(true)
+      return
+    }
+    const done = () => setIntroDone(true)
+    const fallback = window.setTimeout(done, 3600)
+    window.addEventListener('keyan:intro-done', done)
+    return () => {
+      window.clearTimeout(fallback)
+      window.removeEventListener('keyan:intro-done', done)
+    }
+  }, [debug])
+
+  useEffect(() => {
+    if (debug || !introDone || entered) return
+    const enter = (e: MouseEvent) => {
+      const t = e.target as HTMLElement
+      if (t.closest('a, button, [data-no-advance]')) return
+      setEntered(true)
+    }
+    window.addEventListener('click', enter)
+    return () => window.removeEventListener('click', enter)
+  }, [debug, introDone, entered])
+
+  useEffect(() => {
+    if (debug || !entered) return
     const cleanups = [installPageClick(), installPageWheel()]
     return () => { for (const c of cleanups) c() }
-  }, [debug])
+  }, [debug, entered])
 
   if (debug) {
     return (
@@ -38,9 +67,11 @@ export default function App() {
 
   return (
     <div className={styles.app}>
-      <BackgroundScene />
-      <PageStage />
-      <TOC />
+      <BackgroundScene entered={entered} />
+      <div className={`${styles.chrome} ${entered ? styles.chromeReady : styles.chromeIntro}`}>
+        <PageStage />
+        <TOC />
+      </div>
     </div>
   )
 }

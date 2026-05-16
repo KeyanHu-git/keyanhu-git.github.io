@@ -33,10 +33,17 @@ async function buildAllPageFields(viewportWidth: number): Promise<Map<PageId, Ta
   return new Map(entries)
 }
 
-export default function BackgroundScene() {
+const ENTRY_LAYER_MS = 2600
+const easeInOutCubic = (x: number) =>
+  x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2
+
+export default function BackgroundScene({ entered = false }: { entered?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const handleRef = useRef<ParticleHandle | null>(null)
   const fieldsRef = useRef<Map<PageId, TargetField>>(new Map())
+  const entryProgressRef = useRef(entered ? 1 : 0)
+  const refreshStageRef = useRef<(() => void) | null>(null)
+  const entryRafRef = useRef(0)
 
   // 1. boot the engine + preload every page's field, then wire to controller
   useEffect(() => {
@@ -53,17 +60,20 @@ export default function BackgroundScene() {
     const apply = (s: PageState) => {
       const currentField = fieldsRef.current.get(s.currentId) ?? null
       const nextField = s.toId ? (fieldsRef.current.get(s.toId) ?? null) : null
+      const entryProgress = entryProgressRef.current
       handle.setStage({
         currentField,
         nextField,
         transition: s.phase === 'transitioning' ? s.progress : 0,
         cx: window.innerWidth / 2,
-        cy: window.innerHeight * 0.42,
-        bind: 1
+        cy: window.innerHeight * 0.41,
+        bind: 1,
+        entryProgress
       })
     }
 
     const refreshStage = () => apply(pageController.getState())
+    refreshStageRef.current = refreshStage
 
     const rebuildFieldsForViewport = async (viewportWidth: number) => {
       const seq = ++rebuildSeq
@@ -108,6 +118,7 @@ export default function BackgroundScene() {
 
     return () => {
       cancelled = true
+      refreshStageRef.current = null
       if (resizeTimer) window.clearTimeout(resizeTimer)
       window.removeEventListener('resize', scheduleResizeRefresh)
       unsub?.()
@@ -116,6 +127,41 @@ export default function BackgroundScene() {
       handleRef.current = null
     }
   }, [])
+
+  useEffect(() => {
+    if (entryRafRef.current) {
+      cancelAnimationFrame(entryRafRef.current)
+      entryRafRef.current = 0
+    }
+
+    const from = entryProgressRef.current
+    const to = entered ? 1 : 0
+    if (Math.abs(from - to) < 0.001) {
+      entryProgressRef.current = to
+      refreshStageRef.current?.()
+      return
+    }
+
+    const start = performance.now()
+    const tick = () => {
+      const t = Math.min(1, (performance.now() - start) / ENTRY_LAYER_MS)
+      const eased = easeInOutCubic(t)
+      entryProgressRef.current = from + (to - from) * eased
+      refreshStageRef.current?.()
+      if (t < 1) {
+        entryRafRef.current = requestAnimationFrame(tick)
+      } else {
+        entryRafRef.current = 0
+      }
+    }
+    entryRafRef.current = requestAnimationFrame(tick)
+    return () => {
+      if (entryRafRef.current) {
+        cancelAnimationFrame(entryRafRef.current)
+        entryRafRef.current = 0
+      }
+    }
+  }, [entered])
 
   // 2. tab hidden → suspend the engine RAF
   useEffect(() => {

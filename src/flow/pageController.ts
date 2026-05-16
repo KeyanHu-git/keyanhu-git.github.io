@@ -31,7 +31,8 @@ export interface PageState {
   speedMultiplier: number
 }
 
-const TRANSITION_MS_BASE = 900
+const TRANSITION_MS_BASE = 1320
+const COMMIT_HOLD_MS = 720
 
 const store = tinyStore<PageState>({
   currentId: PAGES[0].id,
@@ -52,8 +53,9 @@ function tick() {
   const s = store.getState()
   if (s.phase === 'transitioning') {
     const dur = TRANSITION_MS_BASE / Math.max(1, s.speedMultiplier)
-    const progress = Math.min(1, (performance.now() - phaseT0) / dur)
-    if (progress >= 1) {
+    const elapsed = performance.now() - phaseT0
+    const progress = Math.min(1, elapsed / dur)
+    if (elapsed >= dur + COMMIT_HOLD_MS) {
       // commit the arrival — toId is now the current page
       commit({
         currentId: s.toId ?? s.currentId,

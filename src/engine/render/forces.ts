@@ -19,12 +19,17 @@ export interface ForcesContext {
   bindCur: number
   /** True iff a nextField transition is in progress. */
   inFlight: boolean
+  /** Smooth 0..1 transition force weight; avoids a binary arrival snap. */
+  flightEase?: number
   /** Mouse position (off-screen sentinel: -1e6). */
   mouseX: number
   mouseY: number
   /** Viewport pixel dimensions (for wrap-around). */
   W: number
   H: number
+  /** Optional external wind acceleration, used by pool interactions. */
+  windX?: number
+  windY?: number
 }
 
 /** Compute per-particle acceleration, integrate velocity + position,
@@ -38,6 +43,9 @@ export interface ForcesContext {
 export function applyParticleForces(p: Particle, ctx: ForcesContext): void {
   const isTitle     = p.src === 'title'
   const isButterfly = p.src === 'butterfly'
+  const windX = ctx.windX ?? 0
+  const windY = ctx.windY ?? 0
+  const flightEase = ctx.flightEase ?? (ctx.inFlight ? 1 : 0)
 
   let ax = 0, ay = 0
   if (ctx.hasAbsTarget) {
@@ -53,7 +61,7 @@ export function applyParticleForces(p: Particle, ctx: ForcesContext): void {
       driftBlend = 0.20      // strong flow component → wandering haze
       bScale = 1
     } else {
-      stiff = 0.05 + ctx.bindCur * 0.025 + (ctx.inFlight ? 0.04 : 0)
+      stiff = 0.05 + ctx.bindCur * 0.025 + flightEase * 0.065
       driftBlend = (1 - ctx.bindCur) * (1 - ctx.bindCur) * 0.4
       bScale = ctx.bindCur
     }
@@ -63,8 +71,8 @@ export function applyParticleForces(p: Particle, ctx: ForcesContext): void {
     // noise pool (and title pool when no field yet): pure flow drift
     const hxF = (p.hx - p.x) * 0.0015
     const hyF = (p.hy - p.y) * 0.0015
-    ax = ctx.fx * 0.5 + hxF
-    ay = ctx.fy * 0.5 + hyF
+    ax = ctx.fx * 0.5 + hxF + windX
+    ay = ctx.fy * 0.5 + hyF + windY
   }
 
   // mouse interaction — only title reacts strongly to repel
@@ -85,9 +93,10 @@ export function applyParticleForces(p: Particle, ctx: ForcesContext): void {
   // damping. Butterfly stays loose; title tightens once converged.
   let damp: number
   if (isButterfly) damp = 0.90
-  else if (isTitle && ctx.bindCur > 0.5)
-    damp = ctx.inFlight ? 0.78 : 0.92 - (ctx.bindCur - 0.5) * 0.2
-  else damp = 0.92
+  else if (isTitle && ctx.bindCur > 0.5) {
+    const idleDamp = 0.92 - (ctx.bindCur - 0.5) * 0.2
+    damp = idleDamp + (0.78 - idleDamp) * flightEase
+  } else damp = 0.92
   p.vx = p.vx * damp + ax
   p.vy = p.vy * damp + ay
   p.x += p.vx

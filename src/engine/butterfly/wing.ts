@@ -45,10 +45,11 @@ export function evaluateWing(
     // root (0) and tip (1) — produces a triangle, not an ellipse.
     const triTent = Math.max(0, 1 - Math.abs(p.bU - 0.55) * 1.10)
     chordCoeff = Math.pow(triTent, 0.85)
-    // Sub-falcate apex: leading edge (bV<0) bulges FORWARD near tip.
+    // Sub-falcate apex: leading edge (bV<0) bulges toward the head near tip.
     const leadFrac = Math.max(0, -p.bV)            // 0..1 on leading side
     const apexPush = leadFrac * Math.pow(p.bU, 3.5) * 0.18
-    lzOffset = -apexPush                            // -z = forward
+    const basalLead = leadFrac * Math.pow(1 - p.bU, 1.35) * 0.085
+    lzOffset = apexPush + basalLead
     // Hook indent: concave bite on trailing side just inboard of apex.
     const trailFrac = Math.max(0, p.bV)
     const hookIn = (p.bU > 0.72 && p.bU < 0.94 && trailFrac > 0.35)
@@ -82,7 +83,7 @@ export function evaluateWing(
   // Chord floor at small bU — keep a minimum chord (~1.5·SPINE_RAD)
   // near the wing root so it overlaps the junction halo. lerp from
   // MIN_ROOT_CHORD up to full envelope over bU ∈ [0, 0.08].
-  const MIN_ROOT_CHORD = 0.009                              // ≈ 1.5 × SPINE_RAD bigger root
+  const MIN_ROOT_CHORD = 0.034
   const baseChord = chord * (0.18 + 0.82 * envelope) * 1.5
   const tRoot = Math.max(0, Math.min(1, p.bU / 0.08))
   const sRoot = tRoot * tRoot * (3 - 2 * tRoot)
@@ -102,11 +103,13 @@ export function evaluateWing(
   const rakeSign = p.bWing === 0 ? +1 : -1
   const rakeAmp = p.bWing === 0 ? WING_RAKE * 0.40 : WING_RAKE * 0.30
   const rake = rakeSign * rakeAmp * Math.pow(p.bU, 1.3)
-  // Chord asymmetry: forewing chord lies on the HEAD-side half of its
-  // root (+z direction), hindwing chord on the TAIL-side half (-z).
+  // Chord asymmetry with a small basal overlap: forewing is mostly
+  // head-side and hindwing is mostly tail-side, but both cross the
+  // root seam near the thorax so the two wings do not read as separated
+  // plates.
   const chordSpread = p.bWing === 0
-    ? (p.bV + 1) * 0.5 * chordEff     // forewing: [0, +chord] (head side)
-    : (p.bV - 1) * 0.5 * chordEff     // hindwing: [-chord, 0] (tail side)
+    ? (p.bV * 0.50 + 0.25) * chordEff
+    : (p.bV * 0.50 - 0.22) * chordEff
   let lz = rootZ + rake + chordSpread + lzOffset
 
   // Trailing-edge sag — wing droops more toward its chord extremes

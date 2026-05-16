@@ -20,5 +20,5 @@
  * produced reversed head-tail rendering. The explicit naming below
  * makes the convention impossible to flip silently.
  */
-export const FOREWING_ROOT_Z: number = +0.030
-export const HINDWING_ROOT_Z: number = -0.030
+export const FOREWING_ROOT_Z: number = +0.020
+export const HINDWING_ROOT_Z: number = -0.018

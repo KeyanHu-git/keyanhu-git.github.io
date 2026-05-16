@@ -9,11 +9,12 @@ import type { Trajectory, TrajectorySample } from './trajectory'
 import { flapState } from './flap'
 import type { DebugFreezeCfg } from '../debug/freeze'
 
-const PITCH_K     = 1.8
+const PITCH_K     = 1.05
 const BANK_K      = 0.8                   // gentler banking on slow orbit
-const PITCH_CLAMP = Math.PI / 4
+const PITCH_CLAMP = Math.PI / 7
 const ROLL_CLAMP  = Math.PI / 4
 const LIFT_AMP    = 0.022                 // body lift bob (down-stroke)
+const TRAJECTORY_PHASE = 4.6              // start the live orbit in a readable foreground pose
 // Real butterflies cruise with a slight nose-up attitude (5-10°) — the
 // body is the wing's lift surface, so the body axis sits above the
 // flight path. Our R_pitch convention is positive=nose-down, so we
@@ -68,7 +69,7 @@ export function updateBodyPose(t: number, traj: Trajectory, debugFreeze: DebugFr
     bodyPose.yawRate = 0
     return
   }
-  traj.evaluate(t, trajSample)
+  traj.evaluate(t + TRAJECTORY_PHASE, trajSample)
   const x = trajSample.x * 0.42                 // ±0.42 W
   const y = trajSample.y * 0.22 - 0.06          // ±0.22 H, biased below centre
   const z = trajSample.z * 0.55
@@ -85,7 +86,7 @@ export function updateBodyPose(t: number, traj: Trajectory, debugFreeze: DebugFr
   // Cruise bias: SUBTRACT a head-up offset so the body sits with a
   // slight nose-up attitude most of the time (real butterflies cruise
   // like that — the wing-body system needs ~7° AoA for lift).
-  let pitch = Math.atan2(dy * PITCH_K, horizSpeed) - PITCH_BIAS_HEAD_UP
+  let pitch = -Math.atan2(dy * PITCH_K, horizSpeed) - PITCH_BIAS_HEAD_UP
   if (pitch >  PITCH_CLAMP) pitch =  PITCH_CLAMP
   if (pitch < -PITCH_CLAMP) pitch = -PITCH_CLAMP
 
