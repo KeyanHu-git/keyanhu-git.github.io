@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import BackgroundScene from './components/BackgroundScene'
 import PageStage from './components/PageStage'
 import TOC from './components/TOC'
+import { experienceController } from './flow/experienceController'
 import { installPageClick, installPageWheel } from './flow/input'
+import { useStore } from './flow/useStore'
 import styles from './App.module.css'
 
 /**
@@ -22,16 +24,13 @@ function isButterflyDebug(): boolean {
 
 export default function App() {
   const debug = isButterflyDebug()
-  const [introDone, setIntroDone] = useState(debug)
-  const [entered, setEntered] = useState(debug)
+  const experience = useStore(experienceController.store)
+  const introDone = debug || experience.phase !== 'booting'
+  const entered = debug || experience.phase === 'entered'
 
   useEffect(() => {
-    if (debug) {
-      setIntroDone(true)
-      setEntered(true)
-      return
-    }
-    const done = () => setIntroDone(true)
+    if (debug) return
+    const done = () => experienceController.bootDone()
     const fallback = window.setTimeout(done, 3600)
     window.addEventListener('keyan:intro-done', done)
     return () => {
@@ -45,7 +44,7 @@ export default function App() {
     const enter = (e: MouseEvent) => {
       const t = e.target as HTMLElement
       if (t.closest('a, button, [data-no-advance]')) return
-      setEntered(true)
+      experienceController.enter()
     }
     window.addEventListener('click', enter)
     return () => window.removeEventListener('click', enter)

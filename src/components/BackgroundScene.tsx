@@ -3,6 +3,7 @@ import { initParticles, type ParticleHandle } from '../engine/particles'
 import type { TargetField } from '../engine/textTargets'
 import { buildTitleTextField } from '../engine/presets/text'
 import { pageController, type PageState } from '../flow/pageController'
+import { resolveParticleStage } from '../flow/particleStageResolver'
 import { PAGES, type PageId, type PageDef } from '../content/pages'
 import styles from './BackgroundScene.module.css'
 
@@ -58,18 +59,13 @@ export default function BackgroundScene({ entered = false }: { entered?: boolean
     let fieldWidth = window.innerWidth
 
     const apply = (s: PageState) => {
-      const currentField = fieldsRef.current.get(s.currentId) ?? null
-      const nextField = s.toId ? (fieldsRef.current.get(s.toId) ?? null) : null
-      const entryProgress = entryProgressRef.current
-      handle.setStage({
-        currentField,
-        nextField,
-        transition: s.phase === 'transitioning' ? s.progress : 0,
-        cx: window.innerWidth / 2,
-        cy: window.innerHeight * 0.41,
-        bind: 1,
-        entryProgress
-      })
+      handle.setStage(resolveParticleStage({
+        pageState: s,
+        fields: fieldsRef.current,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        entryProgress: entryProgressRef.current
+      }))
     }
 
     const refreshStage = () => apply(pageController.getState())
