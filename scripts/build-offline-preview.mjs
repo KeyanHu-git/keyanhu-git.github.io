@@ -25,17 +25,8 @@ const assetPath = (urlPath) =>
 
 let script = await readFile(assetPath(scriptMatch[1]), 'utf8')
 const style = await readFile(assetPath(styleMatch[1]), 'utf8')
-const portrait = await readFile(
-  join(distRoot, 'images', 'photo_navy_casual.png')
-)
-const portraitDataUrl = `data:image/png;base64,${portrait.toString('base64')}`
 
-script = script
-  .replaceAll(
-    '/personal-website/images/photo_navy_casual.png',
-    portraitDataUrl
-  )
-  .replaceAll('</script', '<\\/script')
+script = script.replaceAll('</script', '<\\/script')
 
 const loadingMarkup = `
     <div id="offline-preview-status" role="status">
