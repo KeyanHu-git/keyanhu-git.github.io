@@ -35,6 +35,15 @@ export interface PageDef {
   meta?: string
   /** Publication rows — used by direction pages (multimodal / earth-observation). */
   works?: WorkEntry[]
+  /** The final page uses a sampled portrait rather than a typographic target. */
+  visual?: 'text' | 'portrait'
+  /** A deliberately small closing surface beside the portrait field. */
+  closing?: {
+    eyebrow: string
+    name: string
+    roles: string
+    links: { label: string; href: string }[]
+  }
 }
 
 export const PAGES: PageDef[] = [
@@ -93,11 +102,21 @@ export const PAGES: PageDef[] = [
   {
     id: 'about',
     tocLabel: '04  About',
-    title: 'About',
+    title: 'Keyan Hu',
     italic: true,
+    visual: 'portrait',
     subtitle:
-      'Geomatics by training, now working on<br>multimodal understanding & generation.',
-    meta: '// phycheor@gmail.com · github.com/keyanhu-git'
+      'Geomatics by training. Working on<br>multimodal understanding & generation.',
+    meta: '// changsha · researcher · builder',
+    closing: {
+      eyebrow: '04 / The observer',
+      name: 'Keyan Hu',
+      roles: 'Researcher · Builder · Observer',
+      links: [
+        { label: 'email', href: 'mailto:phycheor@gmail.com' },
+        { label: 'github', href: 'https://github.com/KeyanHu-git' }
+      ]
+    }
   }
 ]
 

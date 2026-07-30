@@ -171,11 +171,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
 
     const cf = stage.currentField
     const nf = stage.nextField
+    const portraitFrom = cf?.kind === 'portrait' ? 1 : 0
+    const portraitTo = nf ? (nf.kind === 'portrait' ? 1 : 0) : portraitFrom
     const fox = cf ? stage.cx - cf.width / 2 : 0
     const foy = cf ? stage.cy - cf.height / 2 : 0
     const foxNext = nf ? stage.cx - nf.width / 2 : fox
     const foyNext = nf ? stage.cy - nf.height / 2 : foy
     const inFlight = nf !== null
+    const portraitSceneMaterial = portraitFrom +
+      (portraitTo - portraitFrom) * (inFlight ? stage.transition : 0)
     const flightEase = inFlight ? 1 : 0
     if (!introStarted && cf) {
       introStarted = true
@@ -246,6 +250,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         pT = Math.max(0, Math.min(1, (stage.transition - p.startDelay) / span))
         pT = easeInOutCubic(pT)
       }
+      const portraitMaterial = portraitFrom +
+        (portraitTo - portraitFrom) * (inFlight ? pT : 0)
 
       const isTitle     = p.src === 'title'
       const isButterfly = p.src === 'butterfly'
@@ -457,6 +463,21 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         }
       }
 
+      // Portrait material: the final image is built from a much finer,
+      // mostly cream/rust pointillist field. No photo pixels reach WebGL;
+      // this only changes the existing title particles' material.
+      if (isTitle && portraitMaterial > 0.001) {
+        const cream = PALETTE[6]
+        const rust = PALETTE[p.hueSeed > 0.82 ? 0 : 2]
+        const portraitColour = p.hueSeed < 0.68 ? cream : rust
+        const colourMix = portraitMaterial * 0.72
+        r += (portraitColour[0] - r) * colourMix
+        g += (portraitColour[1] - g) * colourMix
+        b += (portraitColour[2] - b) * colourMix
+        drawSize *= 1 - portraitMaterial * 0.62
+        energy = Math.min(1, energy + portraitMaterial * 0.08)
+      }
+
       // Butterfly atmospheric perspective: depth scales size. Spine /
       // antenna get a boost so they read as structural anchors against
       // the faint wing haze.
@@ -563,6 +584,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
 
       let alpha = Math.min(alphaCap, energy) * bindAlpha * tipFalloff * patternAlphaMul
+      if (isTitle && portraitMaterial > 0.001) {
+        alpha = Math.min(0.98, alpha * (1 + portraitMaterial * 0.14))
+      }
       if (intro.active) {
         if (isTitle) {
           const titleInk = smoothstep(0.08, 1, introTitleForm)
@@ -591,6 +615,18 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
             alpha *= 1 - titleLayer * 0.62
             drawSize *= 1 - titleLayer * 0.18
           }
+        }
+      }
+
+      // The portrait is the final scene's sole foreground. The large
+      // butterfly/noise field recedes continuously as the observer forms,
+      // leaving motion in the room without letting it cross the copy.
+      if (!debugFreeze && portraitSceneMaterial > 0.001) {
+        if (isButterfly) {
+          alpha *= 1 - portraitSceneMaterial * 0.78
+          drawSize *= 1 - portraitSceneMaterial * 0.22
+        } else if (isNoise) {
+          alpha *= 1 - portraitSceneMaterial * 0.48
         }
       }
 
@@ -636,7 +672,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // Idle: tighter fade so converged characters stay crisp.
     const inFlightFade = inFlight ? 0.06 : 0
     const introFade = intro.active ? 0.025 : 0
-    const fadeMul = debugFreeze ? 0 : Math.max(0.40, 0.88 - inFlightFade - introFade)
+    const portraitFade = !inFlight && portraitFrom > 0 ? 0.055 : 0
+    const fadeMul = debugFreeze
+      ? 0
+      : Math.max(0.40, 0.88 - inFlightFade - introFade - portraitFade)
     gl.uniform1f(glState.uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)

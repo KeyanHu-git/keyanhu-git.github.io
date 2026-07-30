@@ -133,6 +133,16 @@ function Layer({ def, opacity, stateKey, vw, titlePx }: {
   vw: number
   titlePx: number
 }) {
+  if (def.closing) {
+    return (
+      <ClosingLayer
+        def={def}
+        opacity={opacity}
+        stateKey={stateKey}
+      />
+    )
+  }
+
   const hasWorks = !!(def.works && def.works.length)
   const target = hasWorks ? pageTargetWidth(def, vw) : 0
   return (
@@ -175,6 +185,55 @@ function Layer({ def, opacity, stateKey, vw, titlePx }: {
         def.meta && <p className={styles.meta}>{def.meta}</p>
       )}
     </div>
+  )
+}
+
+function ClosingLayer({ def, opacity, stateKey }: {
+  def: PageDef
+  opacity: number
+  stateKey: 'from' | 'to'
+}) {
+  const closing = def.closing!
+  return (
+    <section
+      key={def.id + ':' + stateKey}
+      className={styles.closing}
+      style={{ opacity }}
+      aria-hidden={opacity < 0.05}
+      data-no-advance
+    >
+      <span className={styles.closingRule} aria-hidden="true" />
+      <p className={styles.eyebrow}>{closing.eyebrow}</p>
+      <h2 className={styles.closingName}>{closing.name}</h2>
+      <p className={styles.closingRoles}>{closing.roles}</p>
+      <p
+        className={styles.closingStatement}
+        dangerouslySetInnerHTML={{ __html: def.subtitle }}
+      />
+      {def.meta && <p className={styles.closingMeta}>{def.meta}</p>}
+      <div className={styles.closingActions}>
+        {closing.links.map((link) => (
+          <a
+            key={link.label}
+            href={link.href}
+            target={link.href.startsWith('mailto:') ? undefined : '_blank'}
+            rel={link.href.startsWith('mailto:') ? undefined : 'noopener noreferrer'}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {link.label} <span aria-hidden="true">↗</span>
+          </a>
+        ))}
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation()
+            pageController.goTo('home')
+          }}
+        >
+          begin again <span aria-hidden="true">↺</span>
+        </button>
+      </div>
+    </section>
   )
 }
 

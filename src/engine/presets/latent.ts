@@ -28,5 +28,5 @@ export function buildLatentField(viewportWidth: number, viewportHeight: number):
     points[i * 2]     = cx + gx * width * 0.5
     points[i * 2 + 1] = cy + gy * height * 0.5
   }
-  return { points, width, height, glyphPixels: n }
+  return { points, width, height, glyphPixels: n, kind: 'latent' }
 }

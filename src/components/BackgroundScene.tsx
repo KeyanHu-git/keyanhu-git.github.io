@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { initParticles, type ParticleHandle } from '../engine/particles'
 import type { TargetField } from '../engine/textTargets'
 import { buildTitleTextField } from '../engine/presets/text'
-import { buildLatentField } from '../engine/presets/latent'
+import { buildPortraitField } from '../engine/presets/portrait'
 import { pageController, type PageState } from '../flow/pageController'
 import { resolveParticleStage } from '../flow/particleStageResolver'
 import { PAGES, type PageId, type PageDef } from '../content/pages'
@@ -23,9 +23,11 @@ import styles from './BackgroundScene.module.css'
 async function buildPageField(
   def: PageDef, viewportWidth: number, viewportHeight: number
 ): Promise<TargetField> {
-  // About is the loop's exhale: particles relax into a latent nebula
-  // instead of a word (see presets/latent.ts).
-  if (def.id === 'about') return buildLatentField(viewportWidth, viewportHeight)
+  // The final state resolves the same information field into the observer.
+  // Only geometry survives the off-screen photo sampling.
+  if (def.visual === 'portrait') {
+    return buildPortraitField(viewportWidth, viewportHeight)
+  }
   return buildTitleTextField({
     text: def.title,
     italic: def.italic,

@@ -12,7 +12,10 @@ export default function TOC() {
   const state = useStore(pageController.store)
 
   return (
-    <nav className={styles.toc} aria-label="Pages">
+    <nav
+      className={`${styles.toc} ${state.currentId === 'about' ? styles.tocClosing : ''}`}
+      aria-label="Pages"
+    >
       <ul>
         {PAGES.map((p) => {
           const active = p.id === state.currentId

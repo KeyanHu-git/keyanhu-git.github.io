@@ -84,4 +84,32 @@
     right: 1.2rem;
   }
   .label { font-size: 0.65rem; letter-spacing: var(--track-mono); }
+
+  .tocClosing {
+    top: 1.35rem;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: auto;
+  }
+
+  .tocClosing ul {
+    flex-direction: row;
+    align-items: center;
+    gap: 1.15rem;
+  }
+
+  .tocClosing .item {
+    display: block;
+    padding: 0.45rem;
+  }
+
+  .tocClosing .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
 }
