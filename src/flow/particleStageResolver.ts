@@ -12,7 +12,7 @@ export interface ParticleStageResolverInput {
 }
 
 /** The final unresolved field stays loose enough to keep breathing. */
-const LATENT_BIND = 0.42
+const LATENT_BIND = 0.26
 const bindFor = (id: PageId) => (id === 'about' ? LATENT_BIND : 1)
 
 function anchorFor(id: PageId, viewportWidth: number, viewportHeight: number) {

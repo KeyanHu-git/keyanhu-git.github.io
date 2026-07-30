@@ -201,14 +201,14 @@
 
 /* ===== Closing scene =====
    The final page is not another centred caption under a giant word.
-   Its unresolved particle field occupies the left; this quiet editorial
-   surface sits to its right and closes the loop explicitly. */
+   The information field becomes atmosphere; the editorial surface itself
+   is the ending, placed directly as in the approved reference. */
 .closing {
   position: absolute;
-  left: 57%;
+  left: 5.2%;
   top: 50%;
   transform: translateY(-50%);
-  width: min(29vw, 430px);
+  width: min(40vw, 470px);
   padding-left: 2rem;
   pointer-events: auto;
 }
@@ -244,7 +244,7 @@
 .closingName {
   font-family: var(--serif);
   font-weight: 300;
-  font-size: clamp(3rem, 5vw, 5.6rem);
+  font-size: clamp(3.7rem, 7vw, 6rem);
   line-height: 0.92;
   letter-spacing: -0.04em;
   color: var(--fg);
@@ -315,7 +315,7 @@
   color: var(--accent);
 }
 
-@media (max-width: 879px) {
+@media (max-width: 599px) {
   .closing {
     left: 50%;
     top: 73%;
