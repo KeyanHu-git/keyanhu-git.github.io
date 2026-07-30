@@ -27,6 +27,12 @@ import { SPINE_HALF, FW_ROOT_Z, HW_ROOT_Z } from '../butterfly/constants'
 import { createWingWakeContext, sampleWingWake, type WingWakeSample } from './wingWake'
 import { introProgress, sampleIntroWeights, smoothstep } from '../intro/timeline'
 
+function toneMapPortraitChannel(value: number): number {
+  // Preserve the sampled hue while lifting dark source pixels just enough
+  // to remain visible against the near-black additive canvas.
+  return 255 * (0.035 + 0.965 * Math.pow(Math.max(0, value) / 255, 0.88))
+}
+
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
   progParticle: WebGLProgram
@@ -54,7 +60,13 @@ export interface RenderLoopDeps {
   trajectory: Trajectory
   debugFreeze: DebugFreezeCfg | null
   /** Mouse state holder; loop reads .x/.y on every frame. */
-  mouse: { x: number; y: number }
+  mouse: {
+    x: number
+    y: number
+    vx: number
+    vy: number
+    lastMove: number
+  }
   /** Viewport state holder; loop reads/writes via getters on every frame. */
   viewport: {
     W: number
@@ -142,7 +154,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // Apply any window resize that landed since the last frame, in lockstep
     // with this frame's draw. Must run before any FBO is bound below.
     syncViewport?.()
-    const t = (performance.now() - t0) / 1000
+    const frameNow = performance.now()
+    const t = (frameNow - t0) / 1000
 
     // (a) currentField identity changed
     if (stage.currentField !== lastCurrentField) {
@@ -180,6 +193,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const inFlight = nf !== null
     const portraitSceneMaterial = portraitFrom +
       (portraitTo - portraitFrom) * (inFlight ? stage.transition : 0)
+    const mouseAge = frameNow - mouse.lastMove
+    const mouseSpeed = Math.hypot(mouse.vx, mouse.vy)
+    const observerActive =
+      mouse.x > -1e5 && mouseAge < 190 && mouseSpeed > 0.35
+    const observerUX = observerActive ? mouse.vx / mouseSpeed : 0
+    const observerUY = observerActive ? mouse.vy / mouseSpeed : 0
+    const observerNX = -observerUY
+    const observerNY = observerUX
+    const observerWakeLength = Math.min(260, Math.max(80, mouseSpeed * 9))
     const flightEase = inFlight ? 1 : 0
     if (!introStarted && cf) {
       introStarted = true
@@ -240,6 +262,26 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i]
       const [fx, fy] = flow(p.x, p.y, t)
+      let observerWake = 0
+      let observerSide = 0
+      if (observerActive) {
+        const relX = p.x - mouse.x
+        const relY = p.y - mouse.y
+        const along = relX * observerUX + relY * observerUY
+        const across = relX * observerNX + relY * observerNY
+        const alongGate = Math.exp(-Math.pow(
+          (along + observerWakeLength * 0.38) /
+            (observerWakeLength * 0.62),
+          2
+        ))
+        const acrossGate = Math.exp(-(across * across) / (2 * 42 * 42))
+        observerWake = alongGate * acrossGate
+        observerSide = Math.tanh(across / 15)
+      }
+      p.observerInk = Math.max(
+        p.observerInk * (portraitSceneMaterial > 0.001 ? 0.991 : 0.974),
+        observerWake
+      )
 
       // per-particle transition phase: each particle starts late by
       // startDelay (in normalised progress units), so the cloud arrives
@@ -387,7 +429,12 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         fx, fy,
         bindCur, inFlight,
         flightEase,
-        mouseX: mouse.x, mouseY: mouse.y,
+        observerWake,
+        observerSide,
+        observerUX,
+        observerUY,
+        observerNX,
+        observerNY,
         W: viewport.W, H: viewport.H,
         windX, windY
       })
@@ -463,19 +510,34 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         }
       }
 
-      // Portrait material: the final image is built from a much finer,
-      // mostly cream/rust pointillist field. No photo pixels reach WebGL;
-      // this only changes the existing title particles' material.
+      // Portrait material: each target point carries the RGB value sampled
+      // at the same source-image coordinate. Geometry and colour converge
+      // together; facial points have lower revealDelay than the torso.
       if (isTitle && portraitMaterial > 0.001) {
-        const cream = PALETTE[6]
-        const rust = PALETTE[p.hueSeed > 0.82 ? 0 : 2]
-        const portraitColour = p.hueSeed < 0.68 ? cream : rust
-        const colourMix = portraitMaterial * 0.72
-        r += (portraitColour[0] - r) * colourMix
-        g += (portraitColour[1] - g) * colourMix
-        b += (portraitColour[2] - b) * colourMix
-        drawSize *= 1 - portraitMaterial * 0.62
-        energy = Math.min(1, energy + portraitMaterial * 0.08)
+        const enteringPortrait = portraitTo > portraitFrom
+        const targetR = enteringPortrait ? p.targetRTo : p.targetRFrom
+        const targetG = enteringPortrait ? p.targetGTo : p.targetGFrom
+        const targetB = enteringPortrait ? p.targetBTo : p.targetBFrom
+        const revealDelay = enteringPortrait ? p.revealTo : p.revealFrom
+        const revealEnd = Math.min(1, revealDelay + 0.36)
+        const globalReveal = inFlight && enteringPortrait
+          ? smoothstep(revealDelay, revealEnd, pT)
+          : 1
+        // The mouse trail locally develops image information before the
+        // global wave reaches it, and holds that information briefly.
+        const colourReveal = Math.max(globalReveal, p.observerInk * 0.96)
+        const colourMix = portraitMaterial * (0.045 + colourReveal * 0.955)
+
+        if (targetR >= 0) {
+          const portraitR = toneMapPortraitChannel(targetR)
+          const portraitG = toneMapPortraitChannel(targetG)
+          const portraitB = toneMapPortraitChannel(targetB)
+          r += (portraitR - r) * colourMix
+          g += (portraitG - g) * colourMix
+          b += (portraitB - b) * colourMix
+        }
+        drawSize *= 1 - portraitMaterial * (0.18 + colourReveal * 0.16)
+        energy = Math.min(1, energy + portraitMaterial * (0.05 + colourReveal * 0.08))
       }
 
       // Butterfly atmospheric perspective: depth scales size. Spine /

@@ -20,6 +20,13 @@ import {
 export interface TargetField {
   // CSS-px coordinates (top-left origin), already laid out
   points: Float32Array          // [x0, y0, x1, y1, ...]
+  /** Optional source-image colour for each point, packed RGB. Portrait
+   *  fields use this to converge material as well as geometry. */
+  colors?: Uint8ClampedArray
+  /** Optional per-point colour reveal delay in [0, 1]. Lower values
+   *  resolve earlier; the portrait uses this to establish the face
+   *  before allowing the torso to finish. */
+  revealDelay?: Float32Array
   width: number
   height: number
   glyphPixels: number           // how many of the points are inside a glyph

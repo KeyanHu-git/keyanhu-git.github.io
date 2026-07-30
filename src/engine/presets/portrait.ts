@@ -70,6 +70,8 @@ export async function buildPortraitField(
     }
 
     const found: number[] = []
+    const foundColors: number[] = []
+    const foundRevealDelay: number[] = []
     for (let y = 1; y < rasterHeight - 1; y++) {
       for (let x = 1; x < rasterWidth - 1; x++) {
         const index = y * rasterWidth + x
@@ -92,14 +94,44 @@ export async function buildPortraitField(
         const darkness = 1 - light
         const tone = clamp01(darkness * 1.18 + chroma * 0.72)
         const edgeInk = clamp01(edge * 3.8)
+        const nx = x / rasterWidth
+        const ny = y / rasterHeight
+        // The source portrait is centred: this ellipse covers hair, eyes,
+        // nose and mouth. Oversampling it gives identity-bearing features
+        // most of the finite title-particle budget.
+        const faceDx = (nx - 0.5) / 0.29
+        const faceDy = (ny - 0.39) / 0.30
+        const faceWeight = Math.exp(-(faceDx * faceDx + faceDy * faceDy) * 1.3)
+        const featureWeight = clamp01(edgeInk * 0.74 + darkness * faceWeight * 0.42)
         const probability = clamp01(
-          0.035 + Math.pow(tone, 1.3) * 0.58 + edgeInk * 0.82
+          0.025 +
+          Math.pow(tone, 1.3) * 0.44 +
+          edgeInk * 0.66 +
+          faceWeight * 0.30 +
+          featureWeight * 0.24
         )
 
         if (Math.random() > probability) continue
         const jitterX = (Math.random() - 0.5) * 0.55
         const jitterY = (Math.random() - 0.5) * 0.55
         found.push((x + jitterX) / density, (y + jitterY) / density)
+        foundColors.push(
+          pixels[offset],
+          pixels[offset + 1],
+          pixels[offset + 2]
+        )
+
+        // The face develops almost immediately. Shoulder and jacket
+        // points deliberately trail behind so the observer is recognised
+        // before the rest of the photograph finishes materialising.
+        const torso = clamp01((ny - 0.56) / 0.44)
+        const delay =
+          0.035 +
+          torso * 0.54 +
+          (1 - faceWeight) * 0.10 -
+          featureWeight * 0.06 +
+          Math.random() * 0.055
+        foundRevealDelay.push(clamp01(delay))
       }
     }
 
@@ -108,6 +140,8 @@ export async function buildPortraitField(
 
     const pointCount = Math.min(pairCount, MAX_POINTS)
     const points = new Float32Array(pointCount * 2)
+    const colors = new Uint8ClampedArray(pointCount * 3)
+    const revealDelay = new Float32Array(pointCount)
     const stride = pairCount / pointCount
     for (let i = 0; i < pointCount; i++) {
       const sourceIndex = Math.min(
@@ -116,10 +150,16 @@ export async function buildPortraitField(
       )
       points[i * 2] = found[sourceIndex * 2]
       points[i * 2 + 1] = found[sourceIndex * 2 + 1]
+      colors[i * 3] = foundColors[sourceIndex * 3]
+      colors[i * 3 + 1] = foundColors[sourceIndex * 3 + 1]
+      colors[i * 3 + 2] = foundColors[sourceIndex * 3 + 2]
+      revealDelay[i] = foundRevealDelay[sourceIndex]
     }
 
     return {
       points,
+      colors,
+      revealDelay,
       width,
       height,
       glyphPixels: pairCount,
