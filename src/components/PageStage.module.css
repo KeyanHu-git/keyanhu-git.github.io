@@ -28,11 +28,15 @@
 .body {
   position: absolute;
   left: 50%;
-  top: calc(42% + min(13vw, 200px) * 0.62);
+  top: calc(42% + min(13vw, 200px) * 0.46);
   transform: translateX(-50%);
   text-align: center;
   width: min(90vw, 720px);
-  pointer-events: auto;
+  /* The overlay must NOT capture pointer events: it is a wide transparent
+     panel over the centre of the screen with no click behaviour of its own
+     (navigation is TOC + wheel). Only the genuinely interactive descendants
+     (the work rows, for hover-focus + links) re-enable pointer events. */
+  pointer-events: none;
   /* opacity is driven by JS in lockstep with progress — no CSS
      transition or the crossfade would lag the particle flow */
 }
@@ -42,9 +46,9 @@
   font-style: italic;
   font-weight: 300;
   font-size: clamp(1.05rem, 1.55vw, 1.4rem);
-  line-height: 1.5;
+  line-height: 1.45;
   color: var(--fg-dim);
-  margin: 0 auto 1.6rem;
+  margin: 0 auto 1.05rem;
   max-width: 42ch;
   letter-spacing: -0.005em;
 }
@@ -54,14 +58,115 @@
   color: var(--accent);
 }
 
+/* ===== Brightness / size ladder =====
+   direction big-word (particles, brightest+biggest)
+     → work title  #e3e0d9  (medium)
+       → venue / links  #8e8a82  (dimmest)
+   The eye walks naturally down, bright→dim, big→small. */
+
 .meta {
   font-family: var(--mono);
   font-size: 0.72rem;
   letter-spacing: var(--track-mono);
-  color: var(--fg-mute);
+  color: #8e8a82;
   text-transform: lowercase;
   font-variant-numeric: tabular-nums;
   margin-bottom: 2rem;
+}
+
+/* ===== Display surface (research-direction pages) =====
+   A rust thread drops from the big-word and each work hangs off a node
+   on it: "these belong to this direction." The surface crossfades in
+   with the page (opacity is driven by the layer), so papers appear
+   immediately on arrival rather than after a delayed reveal. */
+.surface {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* The papers panel is the one place that should NOT advance on click
+     (it carries data-no-advance). Re-enable pointer events here so reading
+     / hovering a paper never skips the page; the TOC (z 4) still wins. */
+  pointer-events: auto;
+}
+
+.thread {
+  width: 1px;
+  height: 1.5rem;
+  background: linear-gradient(180deg, var(--accent) 0%, rgba(217, 119, 87, 0) 100%);
+}
+
+.works {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  width: 100%;
+}
+
+.work {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* siblings dim when one is focused — see .works:hover below */
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+/* the node where the work meets the thread */
+.dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--fg-faint);
+  margin-bottom: 0.55rem;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+/* Work title — medium tier. font-size / max-width / white-space are set
+   inline by PageStage: a shared size that fits the longest full title on
+   one line within ~0.8 × the big word, recomputed on resize. The wrap
+   fallback (when even the floor size overflows) is balanced. */
+.workTitle {
+  font-family: var(--serif);
+  font-weight: 400;
+  line-height: 1.32;
+  color: #e3e0d9;
+  letter-spacing: -0.003em;
+  text-wrap: balance;
+  margin-bottom: 0.5rem;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+/* venue + links merged onto one row (former lines 2 & 3) */
+.workMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.35rem 1.5rem;
+}
+
+.workMeta .meta {
+  margin: 0;
+}
+
+/* ===== Hover focus (Touch philosophy) =====
+   focus one work → it lights, its node turns rust, the rest fall to 38 %. */
+.works:hover .work:not(:hover) {
+  opacity: 0.38;
+}
+
+.work:hover .dot {
+  background: var(--accent);
+  transform: scale(1.35);
+  box-shadow: 0 0 10px 1px var(--glow-rust);
+}
+
+.work:hover .workTitle {
+  color: var(--fg);
 }
 
 .links {
@@ -76,7 +181,7 @@
 }
 
 .links a {
-  color: var(--fg-dim);
+  color: #8e8a82;
   border-bottom: 0.5px solid var(--hairline);
   padding-bottom: 0.3rem;
   transition:

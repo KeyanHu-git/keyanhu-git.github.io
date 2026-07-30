@@ -3,16 +3,19 @@ import { pageController } from './pageController'
 /**
  * Inputs that trigger a page transition.
  *
- * Lives in flow/ rather than scattered across components: the click
- * handler used to be in App.tsx, the wheel handler in BackgroundScene.
- * Now they sit next to the page controller they drive. Each install
- * returns its own teardown.
+ * Lives in flow/ rather than scattered across components, next to the
+ * page controller they drive. Each install returns its own teardown.
  *
  * Future inputs (keyboard arrows, touch swipe, hash-route deep links)
  * land here.
  */
 
-/** Click anywhere that is not an interactive element → advance one page. */
+/**
+ * Click → advance one page, EXCEPT on interactive elements or the works
+ * panel (which carries [data-no-advance]). So clicking the big name or
+ * empty space moves forward, but clicking a paper lets you read / follow
+ * its links without skipping ahead.
+ */
 export function installPageClick(): () => void {
   const onClick = (e: MouseEvent) => {
     const t = e.target as HTMLElement

@@ -65,6 +65,14 @@ export interface RenderLoopDeps {
     fboA: FBO
     fboB: FBO
   }
+  /**
+   * Called once at the very top of every frame, before any GL work, to
+   * apply a pending viewport resize in lockstep with rendering. This is
+   * what keeps a window drag from strobing the trail buffer or leaving a
+   * stretched ghost — the backing store + FBOs are reallocated at most
+   * once per painted frame and are presented in the same frame.
+   */
+  syncViewport?: () => void
 }
 
 export interface RenderLoopHandle {
@@ -74,7 +82,7 @@ export interface RenderLoopHandle {
 }
 
 export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
-  const { glState, particles, titleIdx, stage, trajectory, debugFreeze, mouse, viewport } = deps
+  const { glState, particles, titleIdx, stage, trajectory, debugFreeze, mouse, viewport, syncViewport } = deps
   const { gl } = glState
 
   let raf = 0
@@ -131,6 +139,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
 
   const render = () => {
     if (!running) return
+    // Apply any window resize that landed since the last frame, in lockstep
+    // with this frame's draw. Must run before any FBO is bound below.
+    syncViewport?.()
     const t = (performance.now() - t0) / 1000
 
     // (a) currentField identity changed

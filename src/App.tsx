@@ -52,6 +52,7 @@ export default function App() {
 
   useEffect(() => {
     if (debug || !entered) return
+    // Click advances a page (except over the works panel); wheel too.
     const cleanups = [installPageClick(), installPageWheel()]
     return () => { for (const c of cleanups) c() }
   }, [debug, entered])

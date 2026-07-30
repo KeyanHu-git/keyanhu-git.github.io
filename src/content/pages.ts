@@ -4,10 +4,21 @@
  * The site is one page; "navigating" between entries means the particle
  * cloud transports from one target distribution to the next via flow
  * matching. Each entry defines the particle target (the big word at
- * the centre), a subtitle, a meta line, and optional outbound links.
+ * the centre), a subtitle, and either a single meta line (home / about)
+ * or a list of publication rows (the research-direction pages).
  */
 
-export type PageId = 'home' | 'work-01' | 'work-02' | 'about'
+export type PageId = 'home' | 'multimodal' | 'earth-observation' | 'about'
+
+/** One publication row on a research-direction page. */
+export interface WorkEntry {
+  /** Work title — the medium tier of the brightness/size ladder. */
+  title: string
+  /** Mono meta strip — venue · author position. */
+  meta: string
+  /** Outbound links for this work (doi preferred, then code). */
+  links?: { label: string; href: string }[]
+}
 
 export interface PageDef {
   id: PageId
@@ -20,10 +31,10 @@ export interface PageDef {
   italicSuffix?: string
   /** Italic subtitle line under the title (HTML allowed for <em> / <br>) */
   subtitle: string
-  /** Mono meta strip below the subtitle */
+  /** Single mono meta strip — used by home / about. */
   meta?: string
-  /** Outbound links */
-  links?: { label: string; href: string }[]
+  /** Publication rows — used by direction pages (multimodal / earth-observation). */
+  works?: WorkEntry[]
 }
 
 export const PAGES: PageDef[] = [
@@ -33,44 +44,60 @@ export const PAGES: PageDef[] = [
     title: 'Keyan',
     italic: false,
     italicSuffix: ' Hu',
-    subtitle:
-      'Notes on conditional diffusion, cross-modal generative<br>models, and the work of <em>boundaries</em>.',
+    subtitle: 'The whole of life lies in seeing.',
     meta: '// graduate student · central south university · changsha'
   },
   {
-    id: 'work-01',
-    tocLabel: '02  Discriminative',
-    title: 'Discriminative',
+    id: 'multimodal',
+    tocLabel: '02  Multimodal',
+    title: 'Multimodal Generation',
     italic: false,
     subtitle:
-      'A two-stage pipeline that lets each model<br>own what it is good at.',
-    meta: '// TPAMI 2026 · second author',
-    links: [
-      { label: 'arXiv', href: 'https://arxiv.org/abs/2507.01573' },
-      { label: 'Code',  href: 'https://github.com/KeyanHu-git/IDGBR' }
+      'Migrating generative priors across modalities, and<br>resolving the discriminative–generative trade-off.',
+    works: [
+      {
+        title: 'A Gift from the Integration of Discriminative and Diffusion-based Generative Learning: Boundary Refinement Remote Sensing Semantic Segmentation',
+        meta: '// tpami 2026 · second author',
+        links: [
+          { label: 'doi',  href: 'https://doi.org/10.1109/TPAMI.2026.3654243' },
+          { label: 'code', href: 'https://github.com/KeyanHu-git/IDGBR' }
+        ]
+      }
     ]
   },
   {
-    id: 'work-02',
-    tocLabel: '03  Change',
-    title: 'Change',
-    italic: true,
+    id: 'earth-observation',
+    tocLabel: '03  Earth Observation',
+    title: 'Earth Observation',
+    italic: false,
     subtitle:
-      'A Siamese head with co-registration baked in<br>as inductive bias.',
-    meta: '// J-STARS 2025 · second author',
-    links: [
-      { label: 'arXiv', href: 'https://arxiv.org/abs/2503.20734' },
-      { label: 'DOI',   href: 'https://doi.org/10.1109/JSTARS.2025.3555849' }
+      "Environmental remote sensing — recovering what<br>the satellites can’t measure directly.",
+    works: [
+      {
+        title: 'Progressive Scale Convolutional Network for Spatio-Temporal Downscaling of Soil Moisture',
+        meta: '// journal of hydrology 2026 · co-first',
+        links: [
+          { label: 'doi',  href: 'https://doi.org/10.1016/j.jhydrol.2026.135854' },
+          { label: 'code', href: 'https://github.com/KeyanHu-git/PSCNet' }
+        ]
+      },
+      {
+        title: 'SChanger: Change Detection from a Semantic Change and Spatial Consistency Perspective',
+        meta: '// j-stars 2025 · second author',
+        links: [
+          { label: 'doi', href: 'https://doi.org/10.1109/JSTARS.2025.3555849' }
+        ]
+      }
     ]
   },
   {
     id: 'about',
     tocLabel: '04  About',
-    title: 'Boundaries',
+    title: 'About',
     italic: true,
     subtitle:
-      'Where one model in a pipeline ends, the next begins.<br>I write here when something is interesting<br>enough to be re-read by a stranger.',
-    meta: '// phycheor@gmail.com · github.com/KeyanHu-git'
+      'Geomatics by training, now working on<br>multimodal understanding & generation.',
+    meta: '// phycheor@gmail.com · github.com/keyanhu-git'
   }
 ]
 

@@ -44,6 +44,11 @@ const store = tinyStore<PageState>({
 
 let raf = 0
 let phaseT0 = 0
+// A nav requested while a transition is in flight is not dropped — we
+// remember the latest target and start it the moment we land. Without
+// this, two quick TOC clicks looked like "the page didn't change".
+let queuedId: PageId | null = null
+let queuedSpeed = 1
 
 function commit(next: Partial<PageState>) {
   store.setState({ ...store.getState(), ...next })
@@ -57,13 +62,19 @@ function tick() {
     const progress = Math.min(1, elapsed / dur)
     if (elapsed >= dur + COMMIT_HOLD_MS) {
       // commit the arrival — toId is now the current page
+      const arrivedId = s.toId ?? s.currentId
       commit({
-        currentId: s.toId ?? s.currentId,
+        currentId: arrivedId,
         toId: null,
         phase: 'idle',
         progress: 0,
         speedMultiplier: 1
       })
+      // drain a queued nav (the last one requested mid-flight)
+      const next = queuedId
+      const speed = queuedSpeed
+      queuedId = null
+      if (next && next !== arrivedId) pageController.goTo(next, { speed })
     } else {
       commit({ progress })
     }
@@ -87,7 +98,13 @@ export const pageController = {
 
   goTo(id: PageId, opts: { speed?: number } = {}): boolean {
     const s = store.getState()
-    if (s.phase !== 'idle' || id === s.currentId) return false
+    if (id === s.currentId && s.phase === 'idle') return false
+    if (s.phase !== 'idle') {
+      // queue the latest intent instead of dropping the click
+      queuedId = id
+      queuedSpeed = Math.max(0.7, Math.min(2.6, opts.speed ?? 1))
+      return true
+    }
     phaseT0 = performance.now()
     commit({
       toId: id,

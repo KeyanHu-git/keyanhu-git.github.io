@@ -10,7 +10,6 @@ import styles from './TOC.module.css'
  */
 export default function TOC() {
   const state = useStore(pageController.store)
-  const transitioning = state.phase === 'transitioning'
 
   return (
     <nav className={styles.toc} aria-label="Pages">
@@ -25,7 +24,6 @@ export default function TOC() {
                   e.stopPropagation()
                   pageController.goTo(p.id)
                 }}
-                disabled={transitioning}
                 className={`${styles.item} ${active ? styles.active : ''} ${pending ? styles.pending : ''}`}
               >
                 <span className={styles.dot} aria-hidden="true" />

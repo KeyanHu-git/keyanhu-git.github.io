@@ -125,35 +125,67 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
 
   const mouse = { x: -1e6, y: -1e6 }
 
-  const resize = () => {
+  // Blit a source texture across an entire FBO using the present shader.
+  // Used to carry the trail history into freshly-sized buffers on resize
+  // so the feedback loop never gets a cleared (black) frame mid-drag.
+  const blitInto = (target: typeof viewport.fboA, srcTex: WebGLTexture) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo)
+    gl.viewport(0, 0, target.w, target.h)
+    gl.useProgram(progPresent)
+    gl.bindBuffer(gl.ARRAY_BUFFER, glState.quadBuf)
+    gl.enableVertexAttribArray(glState.aQuadPresent)
+    gl.vertexAttribPointer(glState.aQuadPresent, 2, gl.FLOAT, false, 0, 0)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, srcTex)
+    gl.uniform1i(glState.uPresTex, 0)
+    gl.disable(gl.BLEND)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+
+  // Resize is coalesced into the render frame (see syncViewport below):
+  // the observer only records the latest size; the actual GPU work happens
+  // once per painted frame, in lockstep with the draw.
+  let pendingSize: { w: number; h: number } | null = null
+
+  const applyResize = (w: number, h: number) => {
     const prevW = Math.max(1, viewport.W)
     const prevH = Math.max(1, viewport.H)
-    viewport.W = window.innerWidth
-    viewport.H = window.innerHeight
-    viewport.pixW = Math.max(1, Math.floor(viewport.W * dpr))
-    viewport.pixH = Math.max(1, Math.floor(viewport.H * dpr))
-    canvas.width = viewport.pixW
-    canvas.height = viewport.pixH
-    canvas.style.width = viewport.W + 'px'
-    canvas.style.height = viewport.H + 'px'
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 2)
+    const pixW = Math.max(1, Math.floor(w * nextDpr))
+    const pixH = Math.max(1, Math.floor(h * nextDpr))
+    // Nothing actually changed — skip the GPU churn entirely.
+    if (pixW === viewport.pixW && pixH === viewport.pixH && nextDpr === viewport.dpr) return
+
+    viewport.W = w
+    viewport.H = h
+    viewport.dpr = nextDpr
+    viewport.pixW = pixW
+    viewport.pixH = pixH
+    canvas.width = pixW
+    canvas.height = pixH
+    canvas.style.width = w + 'px'
+    canvas.style.height = h + 'px'
+
+    // Reallocate at the new size, carrying the existing trail forward so
+    // the fade source (fboB) is never a black frame → no strobe. newA needs
+    // no seed: this same frame's fade pass overwrites all of it before present.
+    const newA = makeFbo(gl, pixW, pixH)
+    const newB = makeFbo(gl, pixW, pixH)
+    blitInto(newB, viewport.fboB.tex)
     destroyFbo(gl, viewport.fboA); destroyFbo(gl, viewport.fboB)
-    viewport.fboA = makeFbo(gl, viewport.pixW, viewport.pixH)
-    viewport.fboB = makeFbo(gl, viewport.pixW, viewport.pixH)
-    for (const f of [viewport.fboA, viewport.fboB]) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo)
-      if (debugFreeze) gl.clearColor(0, 0, 0, 1)
-      else gl.clearColor(5 / 255, 6 / 255, 18 / 255, 1)
-      gl.clear(gl.COLOR_BUFFER_BIT)
-    }
-    const sx = viewport.W / prevW
-    const sy = viewport.H / prevH
+    viewport.fboA = newA
+    viewport.fboB = newB
+
+    const sx = w / prevW
+    const sy = h / prevH
     for (const p of particles) {
       p.x *= sx
       p.y *= sy
       p.vx *= sx
       p.vy *= sy
-      p.hx = Math.random() * viewport.W
-      p.hy = Math.random() * viewport.H
+      p.hx = Math.random() * w
+      p.hy = Math.random() * h
       p.introX *= sx
       p.introY *= sy
       p.ltxFrom *= sx
@@ -162,7 +194,17 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       p.ltyTo *= sy
     }
   }
-  const ro = new ResizeObserver(resize)
+
+  const syncViewport = () => {
+    if (!pendingSize) return
+    const { w, h } = pendingSize
+    pendingSize = null
+    applyResize(w, h)
+  }
+
+  const ro = new ResizeObserver(() => {
+    pendingSize = { w: window.innerWidth, h: window.innerHeight }
+  })
   ro.observe(document.documentElement)
 
   const onMove = (e: MouseEvent) => { mouse.x = e.clientX; mouse.y = e.clientY }
@@ -171,7 +213,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   window.addEventListener('mouseleave', onLeave, { passive: true })
 
   const loop = createRenderLoop({
-    glState, particles, titleIdx, stage, trajectory, debugFreeze, mouse, viewport
+    glState, particles, titleIdx, stage, trajectory, debugFreeze, mouse, viewport, syncViewport
   })
   loop.start()
 
