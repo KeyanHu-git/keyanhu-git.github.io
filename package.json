@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:offline-preview": "npm run build && node scripts/build-offline-preview.mjs",
     "preview": "vite preview --port 4173",
     "butterfly:views": "node scripts/shoot-butterfly-debug.mjs"
   },
