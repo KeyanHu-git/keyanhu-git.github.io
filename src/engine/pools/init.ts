@@ -88,6 +88,7 @@ export function allocateParticles(W: number, H: number): Particle[] {
       introDelay: Math.random() * 0.42,
       ltxFrom: 0, ltyFrom: 0,
       ltxTo: 0,   ltyTo: 0,
+      observerInk: 0,
       hueSeed,
       size: baseSize,
       startDelay: Math.pow(Math.random(), 1.35) * 0.24,

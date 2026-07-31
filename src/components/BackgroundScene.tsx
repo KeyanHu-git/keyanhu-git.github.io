@@ -23,9 +23,11 @@ import styles from './BackgroundScene.module.css'
 async function buildPageField(
   def: PageDef, viewportWidth: number, viewportHeight: number
 ): Promise<TargetField> {
-  // About is the loop's exhale: particles relax into a latent nebula
-  // instead of a word (see presets/latent.ts).
-  if (def.id === 'about') return buildLatentField(viewportWidth, viewportHeight)
+  // The closing scene returns the field to an unresolved distribution:
+  // no word, icon, photograph, or representational silhouette.
+  if (def.id === 'about') {
+    return buildLatentField(viewportWidth, viewportHeight)
+  }
   return buildTitleTextField({
     text: def.title,
     italic: def.italic,

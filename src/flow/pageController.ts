@@ -32,6 +32,7 @@ export interface PageState {
 }
 
 const TRANSITION_MS_BASE = 1320
+const FIELD_RELEASE_MS = 1880
 const COMMIT_HOLD_MS = 720
 
 const store = tinyStore<PageState>({
@@ -57,7 +58,13 @@ function commit(next: Partial<PageState>) {
 function tick() {
   const s = store.getState()
   if (s.phase === 'transitioning') {
-    const dur = TRANSITION_MS_BASE / Math.max(1, s.speedMultiplier)
+    const baseDuration = s.toId === 'about'
+      ? FIELD_RELEASE_MS
+      : TRANSITION_MS_BASE
+    const speed = s.toId === 'about'
+      ? Math.min(1.65, Math.max(1, s.speedMultiplier))
+      : Math.max(1, s.speedMultiplier)
+    const dur = baseDuration / speed
     const elapsed = performance.now() - phaseT0
     const progress = Math.min(1, elapsed / dur)
     if (elapsed >= dur + COMMIT_HOLD_MS) {

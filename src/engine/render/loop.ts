@@ -54,7 +54,13 @@ export interface RenderLoopDeps {
   trajectory: Trajectory
   debugFreeze: DebugFreezeCfg | null
   /** Mouse state holder; loop reads .x/.y on every frame. */
-  mouse: { x: number; y: number }
+  mouse: {
+    x: number
+    y: number
+    vx: number
+    vy: number
+    lastMove: number
+  }
   /** Viewport state holder; loop reads/writes via getters on every frame. */
   viewport: {
     W: number
@@ -142,7 +148,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // Apply any window resize that landed since the last frame, in lockstep
     // with this frame's draw. Must run before any FBO is bound below.
     syncViewport?.()
-    const t = (performance.now() - t0) / 1000
+    const frameNow = performance.now()
+    const t = (frameNow - t0) / 1000
 
     // (a) currentField identity changed
     if (stage.currentField !== lastCurrentField) {
@@ -176,6 +183,19 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const foxNext = nf ? stage.cx - nf.width / 2 : fox
     const foyNext = nf ? stage.cy - nf.height / 2 : foy
     const inFlight = nf !== null
+    const latentFrom = cf?.kind === 'latent' ? 1 : 0
+    const latentTo = nf ? (nf.kind === 'latent' ? 1 : 0) : latentFrom
+    const latentSceneMaterial = latentFrom +
+      (latentTo - latentFrom) * (inFlight ? stage.transition : 0)
+    const mouseAge = frameNow - mouse.lastMove
+    const mouseSpeed = Math.hypot(mouse.vx, mouse.vy)
+    const observerActive =
+      mouse.x > -1e5 && mouseAge < 190 && mouseSpeed > 0.35
+    const observerUX = observerActive ? mouse.vx / mouseSpeed : 0
+    const observerUY = observerActive ? mouse.vy / mouseSpeed : 0
+    const observerNX = -observerUY
+    const observerNY = observerUX
+    const observerWakeLength = Math.min(260, Math.max(80, mouseSpeed * 9))
     const flightEase = inFlight ? 1 : 0
     if (!introStarted && cf) {
       introStarted = true
@@ -236,6 +256,26 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i]
       const [fx, fy] = flow(p.x, p.y, t)
+      let observerWake = 0
+      let observerSide = 0
+      if (observerActive) {
+        const relX = p.x - mouse.x
+        const relY = p.y - mouse.y
+        const along = relX * observerUX + relY * observerUY
+        const across = relX * observerNX + relY * observerNY
+        const alongGate = Math.exp(-Math.pow(
+          (along + observerWakeLength * 0.38) /
+            (observerWakeLength * 0.62),
+          2
+        ))
+        const acrossGate = Math.exp(-(across * across) / (2 * 42 * 42))
+        observerWake = alongGate * acrossGate
+        observerSide = Math.tanh(across / 15)
+      }
+      p.observerInk = Math.max(
+        p.observerInk * 0.982,
+        observerWake
+      )
 
       // per-particle transition phase: each particle starts late by
       // startDelay (in normalised progress units), so the cloud arrives
@@ -246,6 +286,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         pT = Math.max(0, Math.min(1, (stage.transition - p.startDelay) / span))
         pT = easeInOutCubic(pT)
       }
+      const latentMaterial = latentFrom +
+        (latentTo - latentFrom) * (inFlight ? pT : 0)
 
       const isTitle     = p.src === 'title'
       const isButterfly = p.src === 'butterfly'
@@ -270,10 +312,28 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       let bfScale = 1     // butterfly depth scale, used later for size/alpha
       if (isTitle && cf) {
         // OT-paired lerp From → To with per-particle phase
-        const atxFrom = fox + p.ltxFrom
-        const atyFrom = foy + p.ltyFrom
-        const atxTo   = foxNext + p.ltxTo
-        const atyTo   = foyNext + p.ltyTo
+        let atxFrom = fox + p.ltxFrom
+        let atyFrom = foy + p.ltyFrom
+        let atxTo   = foxNext + p.ltxTo
+        let atyTo   = foyNext + p.ltyTo
+
+        // The final distribution remains alive after transport. Each
+        // particle follows two slow, incommensurate current components,
+        // producing broad tidal movement without resolving into an object.
+        const tidePhase = p.hueSeed * 37.0
+        const tideX =
+          Math.sin(t * 0.23 + p.ltyFrom * 0.005 + tidePhase) * 16 +
+          Math.sin(t * 0.11 + tidePhase * 0.73) * 7
+        const tideY =
+          Math.cos(t * 0.18 + p.ltxFrom * 0.0035 + tidePhase * 1.17) * 11
+        if (latentFrom > 0) {
+          atxFrom += tideX
+          atyFrom += tideY
+        }
+        if (latentTo > 0) {
+          atxTo += tideX
+          atyTo += tideY
+        }
         if (inFlight) {
           atx = atxFrom + (atxTo - atxFrom) * pT
           aty = atyFrom + (atyTo - atyFrom) * pT
@@ -381,7 +441,12 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         fx, fy,
         bindCur, inFlight,
         flightEase,
-        mouseX: mouse.x, mouseY: mouse.y,
+        observerWake,
+        observerSide,
+        observerUX,
+        observerUY,
+        observerNX,
+        observerNY,
         W: viewport.W, H: viewport.H,
         windX, windY
       })
@@ -489,6 +554,29 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         energy = Math.min(1.0, energy + motion * 0.28)
       }
 
+      // A pointer pass leaves a short-lived material memory along the
+      // directional seam. It is a wake, not a circular hover highlight.
+      if (!debugFreeze && p.observerInk > 0.012 && !isButterfly) {
+        const ink = Math.min(1, p.observerInk)
+        const observerHue = PALETTE[p.hueSeed > 0.52 ? 4 : 1]
+        const mix = ink * 0.13
+        r += (observerHue[0] - r) * mix
+        g += (observerHue[1] - g) * mix
+        b += (observerHue[2] - b) * mix
+        energy = Math.min(1, energy + ink * 0.075)
+        drawSize *= 1 + ink * 0.045
+      }
+
+      if (isTitle && latentMaterial > 0.001) {
+        const fieldHue = PALETTE[p.hueSeed > 0.58 ? 4 : 2]
+        const mix = latentMaterial * 0.18
+        r += (fieldHue[0] - r) * mix
+        g += (fieldHue[1] - g) * mix
+        b += (fieldHue[2] - b) * mix
+        energy *= 1 - latentMaterial * 0.24
+        drawSize *= 1 - latentMaterial * 0.12
+      }
+
       if (isTitle && titleWake > 0.015) {
         const shimmer = Math.min(1, titleWake)
         const cool = PALETTE[4]
@@ -563,6 +651,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
 
       let alpha = Math.min(alphaCap, energy) * bindAlpha * tipFalloff * patternAlphaMul
+      if (isTitle && latentMaterial > 0.001) {
+        alpha *= 1 - latentMaterial * 0.58
+      }
       if (intro.active) {
         if (isTitle) {
           const titleInk = smoothstep(0.08, 1, introTitleForm)
@@ -636,7 +727,13 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // Idle: tighter fade so converged characters stay crisp.
     const inFlightFade = inFlight ? 0.06 : 0
     const introFade = intro.active ? 0.025 : 0
-    const fadeMul = debugFreeze ? 0 : Math.max(0.40, 0.88 - inFlightFade - introFade)
+    const latentTrail = latentSceneMaterial * 0.018
+    const fadeMul = debugFreeze
+      ? 0
+      : Math.min(0.92, Math.max(
+          0.40,
+          0.88 - inFlightFade - introFade + latentTrail
+        ))
     gl.uniform1f(glState.uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
