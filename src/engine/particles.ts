@@ -123,13 +123,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
 
   const trajectory = new OrbitalTrajectory()
 
-  const mouse = {
-    x: -1e6,
-    y: -1e6,
-    vx: 0,
-    vy: 0,
-    lastMove: -1e6
-  }
+  const mouse = { x: -1e6, y: -1e6 }
 
   // Blit a source texture across an entire FBO using the present shader.
   // Used to carry the trail history into freshly-sized buffers on resize
@@ -213,23 +207,8 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   })
   ro.observe(document.documentElement)
 
-  const onMove = (e: MouseEvent) => {
-    const now = performance.now()
-    if (mouse.x > -1e5) {
-      mouse.vx = mouse.vx * 0.56 + (e.clientX - mouse.x) * 0.44
-      mouse.vy = mouse.vy * 0.56 + (e.clientY - mouse.y) * 0.44
-    }
-    mouse.x = e.clientX
-    mouse.y = e.clientY
-    mouse.lastMove = now
-  }
-  const onLeave = () => {
-    mouse.x = -1e6
-    mouse.y = -1e6
-    mouse.vx = 0
-    mouse.vy = 0
-    mouse.lastMove = -1e6
-  }
+  const onMove = (e: MouseEvent) => { mouse.x = e.clientX; mouse.y = e.clientY }
+  const onLeave = () => { mouse.x = -1e6; mouse.y = -1e6 }
   window.addEventListener('mousemove', onMove, { passive: true })
   window.addEventListener('mouseleave', onLeave, { passive: true })
 

@@ -21,13 +21,9 @@ export interface ForcesContext {
   inFlight: boolean
   /** Smooth 0..1 transition force weight; avoids a binary arrival snap. */
   flightEase?: number
-  /** Directional observer-wake sample, resolved once in the render loop. */
-  observerWake: number
-  observerSide: number
-  observerUX: number
-  observerUY: number
-  observerNX: number
-  observerNY: number
+  /** Mouse position (off-screen sentinel: -1e6). */
+  mouseX: number
+  mouseY: number
   /** Viewport pixel dimensions (for wrap-around). */
   W: number
   H: number
@@ -79,18 +75,19 @@ export function applyParticleForces(p: Particle, ctx: ForcesContext): void {
     ay = ctx.fy * 0.5 + hyF + windY
   }
 
-  // Observer wake: a moving pointer opens a narrow seam behind its
-  // trajectory. Particles on opposite sides are displaced in opposite
-  // normal directions, then their target spring closes the field again.
-  // There is deliberately no circular attraction/repulsion lens.
-  if (ctx.observerWake > 0.012) {
-    const split = isTitle ? 0.72 : isButterfly ? 0.26 : 0.38
-    ax +=
-      ctx.observerNX * ctx.observerSide * ctx.observerWake * split +
-      ctx.observerUX * ctx.observerWake * 0.11
-    ay +=
-      ctx.observerNY * ctx.observerSide * ctx.observerWake * split +
-      ctx.observerUY * ctx.observerWake * 0.11
+  // mouse interaction — only title reacts strongly to repel
+  const mdx = ctx.mouseX - p.x
+  const mdy = ctx.mouseY - p.y
+  const m2 = mdx * mdx + mdy * mdy
+  if (m2 < 22000) {
+    const inv = 1 / (m2 + 60)
+    if (isTitle && ctx.bindCur > 0.5) {
+      ax -= mdx * inv * 65
+      ay -= mdy * inv * 65
+    } else {
+      ax += mdx * inv * 22
+      ay += mdy * inv * 22
+    }
   }
 
   // damping. Butterfly stays loose; title tightens once converged.

@@ -44,8 +44,6 @@ export interface Particle {
   /** Local target inside the *next* field; meaningful when stage.nextField !== null. */
   ltxTo: number
   ltyTo: number
-  /** Persistent ink deposited by the mouse's observer wake. */
-  observerInk: number
 
   hueSeed: number
   size: number

@@ -23,9 +23,6 @@ export interface TargetField {
   width: number
   height: number
   glyphPixels: number           // how many of the points are inside a glyph
-  /** Visual material hint. The engine uses this only for rendering
-   *  character (point size / trail decay), never for page identity. */
-  kind?: 'text' | 'latent'
 }
 
 interface BuildOpts {
@@ -149,7 +146,6 @@ export async function buildTargetField(opts: BuildOpts): Promise<TargetField> {
     points,
     width: cssW,
     height: cssH,
-    glyphPixels: totalPairs,
-    kind: 'text'
+    glyphPixels: totalPairs
   }
 }

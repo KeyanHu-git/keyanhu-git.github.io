@@ -11,19 +11,9 @@ export interface ParticleStageResolverInput {
   entryProgress: number
 }
 
-/** The final unresolved field stays loose enough to keep breathing. */
-const LATENT_BIND = 0.26
+/** Words bind tight (1); the About nebula stays loose so it keeps drifting. */
+const LATENT_BIND = 0.4
 const bindFor = (id: PageId) => (id === 'about' ? LATENT_BIND : 1)
-
-function anchorFor(id: PageId, viewportWidth: number, viewportHeight: number) {
-  if (id === 'about' && viewportWidth >= 880) {
-    return { x: viewportWidth * 0.32, y: viewportHeight * 0.49 }
-  }
-  if (id === 'about') {
-    return { x: viewportWidth * 0.5, y: viewportHeight * 0.35 }
-  }
-  return { x: viewportWidth * 0.5, y: viewportHeight * 0.41 }
-}
 
 export function resolveParticleStage({
   pageState,
@@ -42,22 +32,13 @@ export function resolveParticleStage({
   const bind = pageState.phase === 'transitioning'
     ? fromBind + (toBind - fromBind) * pageState.progress
     : fromBind
-  const fromAnchor = anchorFor(
-    pageState.currentId, viewportWidth, viewportHeight
-  )
-  const toAnchor = pageState.toId
-    ? anchorFor(pageState.toId, viewportWidth, viewportHeight)
-    : fromAnchor
-  const anchorProgress = pageState.phase === 'transitioning'
-    ? pageState.progress
-    : 0
 
   return {
     currentField,
     nextField,
     transition: pageState.phase === 'transitioning' ? pageState.progress : 0,
-    cx: fromAnchor.x + (toAnchor.x - fromAnchor.x) * anchorProgress,
-    cy: fromAnchor.y + (toAnchor.y - fromAnchor.y) * anchorProgress,
+    cx: viewportWidth / 2,
+    cy: viewportHeight * 0.41,
     bind,
     entryProgress
   }
