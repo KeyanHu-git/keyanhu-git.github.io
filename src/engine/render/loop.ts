@@ -183,10 +183,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const foxNext = nf ? stage.cx - nf.width / 2 : fox
     const foyNext = nf ? stage.cy - nf.height / 2 : foy
     const inFlight = nf !== null
-    const latentFrom = cf?.kind === 'latent' ? 1 : 0
-    const latentTo = nf ? (nf.kind === 'latent' ? 1 : 0) : latentFrom
-    const latentSceneMaterial = latentFrom +
-      (latentTo - latentFrom) * (inFlight ? stage.transition : 0)
     const mouseAge = frameNow - mouse.lastMove
     const mouseSpeed = Math.hypot(mouse.vx, mouse.vy)
     const observerActive =
@@ -286,8 +282,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         pT = Math.max(0, Math.min(1, (stage.transition - p.startDelay) / span))
         pT = easeInOutCubic(pT)
       }
-      const latentMaterial = latentFrom +
-        (latentTo - latentFrom) * (inFlight ? pT : 0)
 
       const isTitle     = p.src === 'title'
       const isButterfly = p.src === 'butterfly'
@@ -312,28 +306,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       let bfScale = 1     // butterfly depth scale, used later for size/alpha
       if (isTitle && cf) {
         // OT-paired lerp From → To with per-particle phase
-        let atxFrom = fox + p.ltxFrom
-        let atyFrom = foy + p.ltyFrom
-        let atxTo   = foxNext + p.ltxTo
-        let atyTo   = foyNext + p.ltyTo
-
-        // The final distribution remains alive after transport. Each
-        // particle follows two slow, incommensurate current components,
-        // producing broad tidal movement without resolving into an object.
-        const tidePhase = p.hueSeed * 37.0
-        const tideX =
-          Math.sin(t * 0.23 + p.ltyFrom * 0.005 + tidePhase) * 16 +
-          Math.sin(t * 0.11 + tidePhase * 0.73) * 7
-        const tideY =
-          Math.cos(t * 0.18 + p.ltxFrom * 0.0035 + tidePhase * 1.17) * 11
-        if (latentFrom > 0) {
-          atxFrom += tideX
-          atyFrom += tideY
-        }
-        if (latentTo > 0) {
-          atxTo += tideX
-          atyTo += tideY
-        }
+        const atxFrom = fox + p.ltxFrom
+        const atyFrom = foy + p.ltyFrom
+        const atxTo   = foxNext + p.ltxTo
+        const atyTo   = foyNext + p.ltyTo
         if (inFlight) {
           atx = atxFrom + (atxTo - atxFrom) * pT
           aty = atyFrom + (atyTo - atyFrom) * pT
@@ -567,16 +543,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         drawSize *= 1 + ink * 0.045
       }
 
-      if (isTitle && latentMaterial > 0.001) {
-        const fieldHue = PALETTE[p.hueSeed > 0.58 ? 4 : 2]
-        const mix = latentMaterial * 0.18
-        r += (fieldHue[0] - r) * mix
-        g += (fieldHue[1] - g) * mix
-        b += (fieldHue[2] - b) * mix
-        energy *= 1 - latentMaterial * 0.24
-        drawSize *= 1 - latentMaterial * 0.12
-      }
-
       if (isTitle && titleWake > 0.015) {
         const shimmer = Math.min(1, titleWake)
         const cool = PALETTE[4]
@@ -651,9 +617,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
 
       let alpha = Math.min(alphaCap, energy) * bindAlpha * tipFalloff * patternAlphaMul
-      if (isTitle && latentMaterial > 0.001) {
-        alpha *= 1 - latentMaterial * 0.58
-      }
       if (intro.active) {
         if (isTitle) {
           const titleInk = smoothstep(0.08, 1, introTitleForm)
@@ -727,13 +690,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // Idle: tighter fade so converged characters stay crisp.
     const inFlightFade = inFlight ? 0.06 : 0
     const introFade = intro.active ? 0.025 : 0
-    const latentTrail = latentSceneMaterial * 0.018
     const fadeMul = debugFreeze
       ? 0
-      : Math.min(0.92, Math.max(
-          0.40,
-          0.88 - inFlightFade - introFade + latentTrail
-        ))
+      : Math.max(0.40, 0.88 - inFlightFade - introFade)
     gl.uniform1f(glState.uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
