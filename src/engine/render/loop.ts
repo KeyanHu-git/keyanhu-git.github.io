@@ -27,6 +27,12 @@ import { SPINE_HALF, FW_ROOT_Z, HW_ROOT_Z } from '../butterfly/constants'
 import { createWingWakeContext, sampleWingWake, type WingWakeSample } from './wingWake'
 import { introProgress, sampleIntroWeights, smoothstep } from '../intro/timeline'
 
+function toneMapPortraitChannel(value: number): number {
+  // Preserve the sampled hue while lifting dark source pixels just enough
+  // to remain visible against the near-black additive canvas.
+  return 255 * (0.035 + 0.965 * Math.pow(Math.max(0, value) / 255, 0.88))
+}
+
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
   progParticle: WebGLProgram
@@ -178,11 +184,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
 
     const cf = stage.currentField
     const nf = stage.nextField
+    const portraitFrom = cf?.kind === 'portrait' ? 1 : 0
+    const portraitTo = nf ? (nf.kind === 'portrait' ? 1 : 0) : portraitFrom
     const fox = cf ? stage.cx - cf.width / 2 : 0
     const foy = cf ? stage.cy - cf.height / 2 : 0
     const foxNext = nf ? stage.cx - nf.width / 2 : fox
     const foyNext = nf ? stage.cy - nf.height / 2 : foy
     const inFlight = nf !== null
+    const portraitSceneMaterial = portraitFrom +
+      (portraitTo - portraitFrom) * (inFlight ? stage.transition : 0)
     const mouseAge = frameNow - mouse.lastMove
     const mouseSpeed = Math.hypot(mouse.vx, mouse.vy)
     const observerActive =
@@ -269,7 +279,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         observerSide = Math.tanh(across / 15)
       }
       p.observerInk = Math.max(
-        p.observerInk * 0.982,
+        p.observerInk * (portraitSceneMaterial > 0.001 ? 0.991 : 0.974),
         observerWake
       )
 
@@ -282,6 +292,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         pT = Math.max(0, Math.min(1, (stage.transition - p.startDelay) / span))
         pT = easeInOutCubic(pT)
       }
+      const portraitMaterial = portraitFrom +
+        (portraitTo - portraitFrom) * (inFlight ? pT : 0)
 
       const isTitle     = p.src === 'title'
       const isButterfly = p.src === 'butterfly'
@@ -498,6 +510,36 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         }
       }
 
+      // Portrait material: each target point carries the RGB value sampled
+      // at the same source-image coordinate. Geometry and colour converge
+      // together; facial points have lower revealDelay than the torso.
+      if (isTitle && portraitMaterial > 0.001) {
+        const enteringPortrait = portraitTo > portraitFrom
+        const targetR = enteringPortrait ? p.targetRTo : p.targetRFrom
+        const targetG = enteringPortrait ? p.targetGTo : p.targetGFrom
+        const targetB = enteringPortrait ? p.targetBTo : p.targetBFrom
+        const revealDelay = enteringPortrait ? p.revealTo : p.revealFrom
+        const revealEnd = Math.min(1, revealDelay + 0.36)
+        const globalReveal = inFlight && enteringPortrait
+          ? smoothstep(revealDelay, revealEnd, pT)
+          : 1
+        // The mouse trail locally develops image information before the
+        // global wave reaches it, and holds that information briefly.
+        const colourReveal = Math.max(globalReveal, p.observerInk * 0.96)
+        const colourMix = portraitMaterial * (0.045 + colourReveal * 0.955)
+
+        if (targetR >= 0) {
+          const portraitR = toneMapPortraitChannel(targetR)
+          const portraitG = toneMapPortraitChannel(targetG)
+          const portraitB = toneMapPortraitChannel(targetB)
+          r += (portraitR - r) * colourMix
+          g += (portraitG - g) * colourMix
+          b += (portraitB - b) * colourMix
+        }
+        drawSize *= 1 - portraitMaterial * (0.18 + colourReveal * 0.16)
+        energy = Math.min(1, energy + portraitMaterial * (0.05 + colourReveal * 0.08))
+      }
+
       // Butterfly atmospheric perspective: depth scales size. Spine /
       // antenna get a boost so they read as structural anchors against
       // the faint wing haze.
@@ -528,19 +570,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       if (inFlight && isTitle) {
         const motion = pT * (1 - pT) * 4
         energy = Math.min(1.0, energy + motion * 0.28)
-      }
-
-      // A pointer pass leaves a short-lived material memory along the
-      // directional seam. It is a wake, not a circular hover highlight.
-      if (!debugFreeze && p.observerInk > 0.012 && !isButterfly) {
-        const ink = Math.min(1, p.observerInk)
-        const observerHue = PALETTE[p.hueSeed > 0.52 ? 4 : 1]
-        const mix = ink * 0.13
-        r += (observerHue[0] - r) * mix
-        g += (observerHue[1] - g) * mix
-        b += (observerHue[2] - b) * mix
-        energy = Math.min(1, energy + ink * 0.075)
-        drawSize *= 1 + ink * 0.045
       }
 
       if (isTitle && titleWake > 0.015) {
@@ -617,6 +646,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
 
       let alpha = Math.min(alphaCap, energy) * bindAlpha * tipFalloff * patternAlphaMul
+      if (isTitle && portraitMaterial > 0.001) {
+        alpha = Math.min(0.98, alpha * (1 + portraitMaterial * 0.14))
+      }
       if (intro.active) {
         if (isTitle) {
           const titleInk = smoothstep(0.08, 1, introTitleForm)
@@ -645,6 +677,18 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
             alpha *= 1 - titleLayer * 0.62
             drawSize *= 1 - titleLayer * 0.18
           }
+        }
+      }
+
+      // The portrait is the final scene's sole foreground. The large
+      // butterfly/noise field recedes continuously as the observer forms,
+      // leaving motion in the room without letting it cross the copy.
+      if (!debugFreeze && portraitSceneMaterial > 0.001) {
+        if (isButterfly) {
+          alpha *= 1 - portraitSceneMaterial * 0.78
+          drawSize *= 1 - portraitSceneMaterial * 0.22
+        } else if (isNoise) {
+          alpha *= 1 - portraitSceneMaterial * 0.48
         }
       }
 
@@ -690,9 +734,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // Idle: tighter fade so converged characters stay crisp.
     const inFlightFade = inFlight ? 0.06 : 0
     const introFade = intro.active ? 0.025 : 0
+    const portraitFade = !inFlight && portraitFrom > 0 ? 0.055 : 0
     const fadeMul = debugFreeze
       ? 0
-      : Math.max(0.40, 0.88 - inFlightFade - introFade)
+      : Math.max(0.40, 0.88 - inFlightFade - introFade - portraitFade)
     gl.uniform1f(glState.uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)

@@ -11,6 +11,32 @@ import type { TransportSource } from '../transport/types'
 
 const TITLE_TRANSPORT_WINDOW = 32
 
+function assignFieldMaterial(
+  particle: Particle,
+  field: TargetField,
+  pointIndex: number,
+  slot: 'from' | 'to'
+) {
+  const colourIndex = pointIndex * 3
+  const hasColour = !!field.colors && colourIndex + 2 < field.colors.length
+  const r = hasColour ? field.colors![colourIndex] : -1
+  const g = hasColour ? field.colors![colourIndex + 1] : 0
+  const b = hasColour ? field.colors![colourIndex + 2] : 0
+  const reveal = field.revealDelay?.[pointIndex] ?? 1
+
+  if (slot === 'from') {
+    particle.targetRFrom = r
+    particle.targetGFrom = g
+    particle.targetBFrom = b
+    particle.revealFrom = reveal
+  } else {
+    particle.targetRTo = r
+    particle.targetGTo = g
+    particle.targetBTo = b
+    particle.revealTo = reveal
+  }
+}
+
 /** Build the cached index list of title-pool particles. Run once at init. */
 export function buildTitleIdx(particles: Particle[]): Int32Array {
   let n = 0
@@ -36,6 +62,7 @@ export function assignFromRandom(
     const idx = Math.floor(Math.random() * total) * 2
     particles[i].ltxFrom = field.points[idx]
     particles[i].ltyFrom = field.points[idx + 1]
+    assignFieldMaterial(particles[i], field, idx / 2, 'from')
   }
 }
 
@@ -100,6 +127,7 @@ function assignToHilbertTransport(
     const p = particles[titleIdx[k]]
     p.ltxTo = plan.toXY[k * 2]
     p.ltyTo = plan.toXY[k * 2 + 1]
+    assignFieldMaterial(p, field, plan.targetIndex[k], 'to')
   }
   return true
 }
@@ -134,10 +162,13 @@ export function assignToOptimal(
   // sample `num` To candidates from the new field
   const toX = new Float32Array(num)
   const toY = new Float32Array(num)
+  const toIndex = new Int32Array(num)
   for (let i = 0; i < num; i++) {
-    const idx = Math.floor(Math.random() * total) * 2
+    const pointIndex = Math.floor(Math.random() * total)
+    const idx = pointIndex * 2
     toX[i] = field.points[idx]
     toY[i] = field.points[idx + 1]
+    toIndex[i] = pointIndex
   }
 
   // sort both lists by the same monotonic projection (x + y)
@@ -157,6 +188,7 @@ export function assignToOptimal(
     const j = toOrder[i]
     p.ltxTo = toX[j]
     p.ltyTo = toY[j]
+    assignFieldMaterial(p, field, toIndex[j], 'to')
   }
 }
 
@@ -168,5 +200,9 @@ export function commitArrival(particles: Particle[], titleIdx: Int32Array) {
     const p = particles[titleIdx[k]]
     p.ltxFrom = p.ltxTo
     p.ltyFrom = p.ltyTo
+    p.targetRFrom = p.targetRTo
+    p.targetGFrom = p.targetGTo
+    p.targetBFrom = p.targetBTo
+    p.revealFrom = p.revealTo
   }
 }

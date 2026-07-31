@@ -44,6 +44,17 @@ export interface Particle {
   /** Local target inside the *next* field; meaningful when stage.nextField !== null. */
   ltxTo: number
   ltyTo: number
+  /** RGB sampled from the current/next target image. A negative red
+   *  channel means the corresponding field has no image material. */
+  targetRFrom: number
+  targetGFrom: number
+  targetBFrom: number
+  targetRTo: number
+  targetGTo: number
+  targetBTo: number
+  /** Per-target material delay; face points resolve before the torso. */
+  revealFrom: number
+  revealTo: number
   /** Persistent ink deposited by the mouse's observer wake. */
   observerInk: number
 

@@ -35,7 +35,9 @@ export interface PageDef {
   meta?: string
   /** Publication rows — used by direction pages (multimodal / earth-observation). */
   works?: WorkEntry[]
-  /** A deliberately small closing surface beside the unresolved field. */
+  /** The final page uses a sampled portrait rather than a typographic target. */
+  visual?: 'text' | 'portrait'
+  /** A deliberately small closing surface beside the portrait field. */
   closing?: {
     eyebrow: string
     name: string
@@ -102,6 +104,7 @@ export const PAGES: PageDef[] = [
     tocLabel: '04  About',
     title: 'Keyan Hu',
     italic: true,
+    visual: 'portrait',
     subtitle:
       'Geomatics by training. Working on<br>multimodal understanding & generation.',
     meta: '// changsha · researcher · builder',

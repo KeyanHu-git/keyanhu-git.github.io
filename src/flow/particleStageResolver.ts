@@ -11,9 +11,9 @@ export interface ParticleStageResolverInput {
   entryProgress: number
 }
 
-/** The final unresolved field stays loose enough to keep breathing. */
-const LATENT_BIND = 0.42
-const bindFor = (id: PageId) => (id === 'about' ? LATENT_BIND : 1)
+/** The portrait keeps a small amount of field motion without losing the face. */
+const PORTRAIT_BIND = 0.84
+const bindFor = (id: PageId) => (id === 'about' ? PORTRAIT_BIND : 1)
 
 function anchorFor(id: PageId, viewportWidth: number, viewportHeight: number) {
   if (id === 'about' && viewportWidth >= 880) {

@@ -13,6 +13,7 @@ export interface Viewport {
 
 export type PresetKind =
   | 'text'
+  | 'portrait'
   | 'image'
   | 'boundary'
   | 'butterfly'
@@ -20,7 +21,7 @@ export type PresetKind =
 
 /**
  * Preset layers are semantic target strata, not render z-layers.
- * They let a boundary or image field say which sampled
+ * They let a portrait, boundary, or image field say which sampled
  * points carry edges, dark residuals, high-information anchors, etc.
  */
 export type PresetLayer =
@@ -102,7 +103,7 @@ export interface MaterialModel {
 /**
  * A field preset is a target distribution plus the way that distribution
  * stays alive after arrival. It is deliberately richer than a point cloud:
- * butterfly, image, text, and boundary fields all keep their own motion
+ * butterfly, portrait, text, and boundary fields all keep their own motion
  * and material grammars.
  */
 export interface FieldPreset {
