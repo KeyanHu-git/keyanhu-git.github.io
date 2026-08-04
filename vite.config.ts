@@ -6,6 +6,10 @@ export default defineConfig(() => ({
   // This workspace is exposed through a Windows mapped path. Vite must use
   // the canonical directory or dev mode can serve TSX as untransformed JS.
   root: realpathSync(process.cwd()),
+  // Nothing is copied wholesale into the public artifact. Assets must be
+  // imported deliberately so Vite can fingerprint and include only files
+  // that the application actually uses.
+  publicDir: false as const,
   // This repository is the user-level GitHub Pages site, so production is
   // served from https://keyanhu-git.github.io/ rather than a project subpath.
   base: '/',
