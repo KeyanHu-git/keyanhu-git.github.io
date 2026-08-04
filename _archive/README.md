@@ -12,10 +12,9 @@ Archived on 2026-08-04:
 - `main-project-testing/brainstorm/`: temporary visual-planning experiments.
 - `main-project-testing/logs/`: local development logs.
 - `unused-assets/portraits/`: unused portrait files formerly under `public/`.
-- `legacy-projects/galaxy-eye-lab/`: the unique references, source snapshots,
-  backups, and test material preserved from the superseded standalone eye lab.
+- `legacy-projects/galaxy-eye-lab/`: a restorable standalone eye-lab source
+  snapshot, plus its references, historical backups, and test material.
 
-The active implementation lives under `src/closing-eye/`. Dependency/build
-outputs such as `node_modules`, `dist`, `.wrangler`, and the old lab's starter
-scaffolding are intentionally not archived because they are either regenerable
-or unrelated to the final eye implementation.
+The active implementation lives under `src/closing-eye/`. Dependency and build
+outputs such as `node_modules`, `dist`, and `.wrangler` are intentionally not
+archived because they can be regenerated.
