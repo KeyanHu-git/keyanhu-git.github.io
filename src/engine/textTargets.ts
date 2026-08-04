@@ -25,7 +25,7 @@ export interface TargetField {
   glyphPixels: number           // how many of the points are inside a glyph
   /** Visual material hint. The engine uses this only for rendering
    *  character (point size / trail decay), never for page identity. */
-  kind?: 'text' | 'latent'
+  kind?: 'text' | 'handoff'
 }
 
 interface BuildOpts {

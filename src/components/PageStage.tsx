@@ -194,6 +194,7 @@ function ClosingLayer({ def, opacity, stateKey }: {
   stateKey: 'from' | 'to'
 }) {
   const closing = def.closing!
+  const [index, title] = closing.eyebrow.split('/').map((part) => part.trim())
   return (
     <section
       key={def.id + ':' + stateKey}
@@ -202,15 +203,11 @@ function ClosingLayer({ def, opacity, stateKey }: {
       aria-hidden={opacity < 0.05}
       data-no-advance
     >
-      <span className={styles.closingRule} aria-hidden="true" />
-      <p className={styles.eyebrow}>{closing.eyebrow}</p>
-      <h2 className={styles.closingName}>{closing.name}</h2>
-      <p className={styles.closingRoles}>{closing.roles}</p>
-      <p
-        className={styles.closingStatement}
-        dangerouslySetInnerHTML={{ __html: def.subtitle }}
-      />
-      {def.meta && <p className={styles.closingMeta}>{def.meta}</p>}
+      <p className={styles.closingTitle}>
+        <span className={styles.closingIndex}>{index}</span>
+        <i className={styles.closingRule} aria-hidden="true" />
+        <span>{title}</span>
+      </p>
       <div className={styles.closingActions}>
         {closing.links.map((link) => (
           <a

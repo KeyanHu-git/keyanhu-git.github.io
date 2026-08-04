@@ -1,0 +1,7 @@
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-canvas);
+  overflow: hidden;
+  pointer-events: none;
+}

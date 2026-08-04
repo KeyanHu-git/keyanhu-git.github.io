@@ -1,0 +1,1329 @@
+export type EyeParticleInput = {
+  x: number;
+  y: number;
+  length: number;
+  size: number;
+  alpha: number;
+  phase: number;
+  layer: "lid" | "sclera" | "iris" | "galaxy";
+  shape: "point" | "streak";
+  closeX?: number;
+  closeY?: number;
+  latentX?: number;
+  latentY?: number;
+  revealAt?: number;
+  sinPhase?: number;
+  cosPhase?: number;
+  sinAngle?: number;
+  cosAngle?: number;
+  closeSinAngle?: number;
+  closeCosAngle?: number;
+  blinkDelay?: number;
+  blinkFlex?: number;
+  blinkCurl?: number;
+  flowStrength?: number;
+  flowGain?: number;
+  sinFlowPhase?: number;
+  cosFlowPhase?: number;
+  colorIndex?: number;
+};
+
+export type GlobeParticleInput = {
+  size: number;
+  alpha: number;
+  phase: number;
+  sinLat?: number;
+  cosLat?: number;
+  sinLon?: number;
+  cosLon?: number;
+  sinPhase?: number;
+  cosPhase?: number;
+  colorIndex?: number;
+  kindGain?: number;
+};
+
+export type RenderEyeGeometry = {
+  outer: { x: number; y: number };
+  inner: { x: number; y: number };
+  upperC1: { x: number; y: number };
+  upperC2: { x: number; y: number };
+  lowerC1: { x: number; y: number };
+  lowerC2: { x: number; y: number };
+};
+
+export type EyeRenderFrame = {
+  width: number;
+  height: number;
+  centerX: number;
+  centerY: number;
+  eyeW: number;
+  eyeH: number;
+  irisR: number;
+  eye: RenderEyeGeometry;
+  time: number;
+  entranceProgress: number;
+  introSettled: boolean;
+  interiorReveal: number;
+  earthReveal: number;
+  blinkClosure: number;
+  lidScale: number;
+  irisScale: number;
+  pointerX: number;
+  pointerY: number;
+  brightness: number;
+  muscleFlow: number;
+  flowSpeed: number;
+  flowReverse: number;
+  irisGlow: number;
+  earth: number;
+  globeSpeed: number;
+  earthX: number;
+  earthY: number;
+  earthScale: number;
+  earthLift: number;
+  earthGrain: number;
+};
+
+type ParticleGroup = {
+  vao: WebGLVertexArrayObject;
+  buffer: WebGLBuffer;
+  count: number;
+};
+
+type ProgramUniforms = Record<string, WebGLUniformLocation | null>;
+
+const PARTICLE_COLORS = [
+  [240 / 255, 238 / 255, 233 / 255],
+  [217 / 255, 119 / 255, 87 / 255],
+  [167 / 255, 139 / 255, 1],
+  [83 / 255, 168 / 255, 1],
+  [69 / 255, 92 / 255, 1],
+  [207 / 255, 84 / 255, 1],
+] as const;
+
+const GLOBE_COLORS = [
+  [240 / 255, 238 / 255, 233 / 255],
+  [83 / 255, 168 / 255, 1],
+  [167 / 255, 139 / 255, 1],
+  [69 / 255, 92 / 255, 1],
+  [217 / 255, 119 / 255, 87 / 255],
+] as const;
+
+const QUAD_VERTICES = new Float32Array([
+  -0.5, -0.5,
+  0.5, -0.5,
+  -0.5, 0.5,
+  -0.5, 0.5,
+  0.5, -0.5,
+  0.5, 0.5,
+]);
+
+const PARTICLE_STRIDE = 28;
+const GLOBE_STRIDE = 12;
+const APERTURE_SAMPLES = 64;
+
+const PARTICLE_VERTEX = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 a_corner;
+layout(location = 1) in vec2 a_openPosition;
+layout(location = 2) in vec2 a_closePosition;
+layout(location = 3) in vec2 a_latentPosition;
+layout(location = 4) in vec2 a_openDirection;
+layout(location = 5) in vec2 a_closeDirection;
+layout(location = 6) in vec4 a_metrics;
+layout(location = 7) in vec3 a_phase;
+layout(location = 8) in vec3 a_color;
+layout(location = 9) in float a_revealAt;
+layout(location = 10) in vec3 a_blink;
+layout(location = 11) in vec4 a_flow;
+
+uniform vec2 u_resolution;
+uniform vec2 u_center;
+uniform vec2 u_pointer;
+uniform float u_irisR;
+uniform float u_lidScale;
+uniform float u_irisScale;
+uniform float u_blinkClosure;
+uniform float u_entranceProgress;
+uniform float u_introSettled;
+uniform float u_interiorReveal;
+uniform float u_brightness;
+uniform float u_irisGlow;
+uniform float u_shape;
+uniform vec4 u_drift;
+uniform vec2 u_twinkle;
+uniform vec2 u_flowSinCos;
+uniform float u_flowAmount;
+uniform float u_flowReverse;
+uniform float u_ambientPass;
+
+out vec2 v_local;
+out vec2 v_shape;
+out vec3 v_color;
+out float v_alpha;
+
+float smootherStep(float value) {
+  float t = clamp(value, 0.0, 1.0);
+  return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+}
+
+void main() {
+  float lengthValue = a_metrics.x;
+  float sizeValue = a_metrics.y;
+  float baseAlpha = a_metrics.z;
+  float layer = a_metrics.w;
+  bool lid = layer < 0.5;
+  bool iris = layer > 1.5;
+  float progress = u_introSettled > 0.5 ? 1.0 : clamp(u_entranceProgress, 0.0, 1.0);
+  float observationFocus = smootherStep((progress - 0.08) / 0.20);
+  float formation;
+  vec2 basePosition;
+  vec2 direction;
+  float articulatedBlink = u_blinkClosure;
+
+  vec2 latentVector = a_latentPosition - u_center;
+  vec2 focusedPosition = u_center + latentVector * mix(1.0, 0.73, observationFocus);
+  vec2 focusedVector = focusedPosition - u_center;
+  float focusedRadius = max(0.001, length(focusedVector));
+  float pupilGuard = max(0.0, u_irisR * 0.62 - focusedRadius);
+  focusedPosition += focusedVector / focusedRadius * pupilGuard * observationFocus * 0.58;
+
+  if (lid) {
+    formation = smootherStep((progress - a_revealAt) / 0.19);
+    articulatedBlink = smootherStep((u_blinkClosure - a_blink.x) / max(0.001, 1.0 - a_blink.x));
+    vec2 articulated = mix(a_openPosition, a_closePosition, articulatedBlink);
+    direction = normalize(mix(a_openDirection, a_closeDirection, articulatedBlink));
+    float muscleRoll = sin(articulatedBlink * 3.14159265);
+    vec2 outwardNormal = vec2(direction.y, -direction.x);
+    articulated += outwardNormal * a_blink.y * muscleRoll + direction * a_blink.z * muscleRoll;
+    basePosition = mix(focusedPosition, articulated, formation);
+  } else {
+    float layerStart = layer < 1.5 ? 0.56 : layer < 2.5 ? 0.38 : 0.43;
+    float particleDelay = a_phase.z * (layer < 1.5 ? 0.055 : 0.075);
+    float layerDuration = layer < 1.5 ? 0.22 : 0.24;
+    formation = smootherStep((progress - layerStart - particleDelay) / layerDuration);
+    basePosition = mix(focusedPosition, a_openPosition, formation);
+    direction = a_openDirection;
+  }
+
+  float latentAmount = 1.0 - formation;
+  vec2 latentOrbit = vec2(
+    u_drift.x * a_phase.y + u_drift.y * a_phase.x,
+    u_drift.w * a_phase.y - u_drift.z * a_phase.x
+  );
+  basePosition += latentOrbit * latentAmount * mix(7.5, 2.2, observationFocus);
+
+  float scaleValue = iris ? u_irisScale : u_lidScale;
+  float parallax = iris ? 1.0 : 0.22;
+  float parallaxDamping = 1.0 - u_blinkClosure * 0.78;
+  float eyeRoll = iris ? -u_irisR * 0.075 * u_blinkClosure : 0.0;
+  float driftX = u_drift.x * a_phase.y + u_drift.y * a_phase.x;
+  float driftY = u_drift.w * a_phase.y - u_drift.z * a_phase.x;
+  float twinkleWave = u_twinkle.x * a_phase.y + u_twinkle.y * a_phase.x;
+  vec2 position = vec2(
+    u_center.x + (basePosition.x - u_center.x) * scaleValue + u_pointer.x * parallax * parallaxDamping + driftX * 0.7,
+    u_center.y + (basePosition.y - u_center.y) * scaleValue + u_pointer.y * parallax * parallaxDamping + eyeRoll + driftY * 0.5
+  );
+  float forwardFlow = u_flowSinCos.x * a_flow.y - u_flowSinCos.y * a_flow.x;
+  float reverseFlow = u_flowSinCos.x * a_flow.y + u_flowSinCos.y * a_flow.x;
+  float flowWave = mix(forwardFlow, reverseFlow, u_flowReverse);
+  float flowPulse = smootherStep((0.5 + flowWave * 0.5 - 0.28) / 0.72);
+  if (lid) {
+    float flowMotion = a_flow.z * u_flowAmount * (1.0 - articulatedBlink * 0.34);
+    vec2 flowNormal = vec2(direction.y, -direction.x);
+    position += direction * flowWave * flowMotion + flowNormal * (flowPulse - 0.46) * flowMotion * 0.24;
+  }
+
+  float twinkle = 0.78 + twinkleWave * 0.22;
+  float layerGain = iris ? u_irisGlow : lid ? 1.18 : 1.0;
+  float normalReveal = lid ? 0.055 + formation * 0.945 : formation * u_interiorReveal;
+  float ambientReveal = (1.0 - formation) * (layer < 1.5 ? 0.024 : layer < 2.5 ? 0.036 : 0.03);
+  float revealGain = mix(normalReveal, ambientReveal, u_ambientPass);
+  float blinkTension = lid ? 1.0 + articulatedBlink * 0.16 : 1.0;
+  float flowLift = lid ? 1.0 + flowPulse * a_flow.w * u_flowAmount * (0.72 + articulatedBlink * 0.28) : 1.0;
+  v_alpha = min(1.0, baseAlpha * u_brightness * layerGain * twinkle * revealGain * blinkTension * flowLift);
+  v_color = a_color;
+
+  vec2 offset;
+  if (u_shape < 0.5) {
+    float radius = max(0.26, sizeValue * 0.53);
+    offset = a_corner * radius * 2.0;
+    v_local = a_corner * 2.0;
+    v_shape = vec2(0.0);
+  } else {
+    float renderedLength = lengthValue * (layer > 1.5 && layer < 2.5 ? 1.0 + u_irisGlow * 0.08 : 1.0) * (0.68 + formation * 0.32);
+    float renderedWidth = max(0.42, sizeValue * 0.66);
+    vec2 normal = vec2(-direction.y, direction.x);
+    float totalLength = renderedLength + renderedWidth;
+    offset = direction * a_corner.x * totalLength + normal * a_corner.y * renderedWidth;
+    v_local = vec2(a_corner.x * totalLength, a_corner.y * renderedWidth);
+    v_shape = vec2(renderedLength, renderedWidth);
+  }
+
+  vec2 pixelPosition = position + offset;
+  vec2 clipPosition = vec2(
+    pixelPosition.x / u_resolution.x * 2.0 - 1.0,
+    1.0 - pixelPosition.y / u_resolution.y * 2.0
+  );
+  gl_Position = vec4(clipPosition, 0.0, 1.0);
+}
+`;
+
+const PARTICLE_FRAGMENT = `#version 300 es
+precision highp float;
+
+uniform float u_shape;
+in vec2 v_local;
+in vec2 v_shape;
+in vec3 v_color;
+in float v_alpha;
+out vec4 outColor;
+
+void main() {
+  if (v_alpha <= 0.001) discard;
+  float distanceToEdge;
+  float antialias;
+  if (u_shape < 0.5) {
+    distanceToEdge = length(v_local) - 1.0;
+    antialias = max(fwidth(distanceToEdge), 0.045);
+  } else {
+    float radius = max(0.21, v_shape.y * 0.5);
+    float halfSegment = max(0.0, v_shape.x * 0.5);
+    vec2 capsule = vec2(max(abs(v_local.x) - halfSegment, 0.0), v_local.y);
+    distanceToEdge = length(capsule) - radius;
+    antialias = max(fwidth(distanceToEdge), 0.34);
+  }
+  float coverage = 1.0 - smoothstep(-antialias, antialias, distanceToEdge);
+  if (coverage <= 0.002) discard;
+  outColor = vec4(v_color, v_alpha * coverage);
+}
+`;
+
+const APERTURE_VERTEX = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 a_position;
+uniform vec2 u_resolution;
+void main() {
+  gl_Position = vec4(
+    a_position.x / u_resolution.x * 2.0 - 1.0,
+    1.0 - a_position.y / u_resolution.y * 2.0,
+    0.0,
+    1.0
+  );
+}
+`;
+
+const APERTURE_FRAGMENT = `#version 300 es
+precision highp float;
+out vec4 outColor;
+void main() { outColor = vec4(1.0); }
+`;
+
+const RADIAL_VERTEX = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 a_corner;
+uniform vec2 u_resolution;
+uniform vec2 u_center;
+uniform vec2 u_radius;
+out vec2 v_local;
+void main() {
+  vec2 pixelPosition = u_center + a_corner * u_radius * 2.0;
+  gl_Position = vec4(
+    pixelPosition.x / u_resolution.x * 2.0 - 1.0,
+    1.0 - pixelPosition.y / u_resolution.y * 2.0,
+    0.0,
+    1.0
+  );
+  v_local = a_corner * 2.0;
+}
+`;
+
+const RADIAL_FRAGMENT = `#version 300 es
+precision highp float;
+uniform vec3 u_color;
+uniform float u_alpha;
+uniform float u_softStart;
+uniform float u_ringInner;
+uniform float u_quadrant;
+in vec2 v_local;
+out vec4 outColor;
+void main() {
+  float radial = length(v_local);
+  if (radial >= 1.0) discard;
+  float coverage;
+  if (u_ringInner > 0.0) {
+    float antialias = max(fwidth(radial) * 1.25, 0.006);
+    coverage = smoothstep(u_ringInner, u_ringInner + antialias, radial) * (1.0 - smoothstep(1.0 - antialias, 1.0, radial));
+  } else {
+    coverage = 1.0 - smoothstep(u_softStart, 1.0, radial);
+  }
+  if (u_quadrant > 0.5) {
+    float rightFade = smoothstep(-0.48, 0.08, v_local.x);
+    float upperFade = 1.0 - smoothstep(0.18, 0.62, v_local.y);
+    coverage *= rightFade * upperFade;
+  }
+  if (coverage <= 0.001) discard;
+  outColor = vec4(u_color, u_alpha * coverage);
+}
+`;
+
+const EARTH_VERTEX = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 a_corner;
+layout(location = 1) in vec4 a_sphere;
+layout(location = 2) in vec4 a_metrics;
+layout(location = 3) in vec4 a_colorGain;
+
+uniform vec2 u_resolution;
+uniform vec2 u_globeCenter;
+uniform vec2 u_globeRadius;
+uniform mat2 u_corneaBasis;
+uniform vec2 u_viewSinCos;
+uniform vec2 u_tiltSinCos;
+uniform vec2 u_shimmerSinCos;
+uniform vec2 u_eyeCenter;
+uniform vec2 u_eyeSize;
+uniform vec2 u_outer;
+uniform vec2 u_inner;
+uniform vec2 u_upperC1;
+uniform vec2 u_upperC2;
+uniform vec2 u_lowerC1;
+uniform vec2 u_lowerC2;
+uniform float u_earthGain;
+uniform float u_earthReveal;
+uniform float u_earthLift;
+uniform float u_earthGrain;
+
+out vec2 v_local;
+out vec3 v_color;
+out float v_alpha;
+
+vec2 cubicPoint(vec2 p0, vec2 p1, vec2 p2, vec2 p3, float t) {
+  float mt = 1.0 - t;
+  return p0 * (mt * mt * mt) + p1 * (3.0 * mt * mt * t) + p2 * (3.0 * mt * t * t) + p3 * (t * t * t);
+}
+
+void main() {
+  float sinLat = a_sphere.x;
+  float cosLat = a_sphere.y;
+  float sinLon = a_sphere.z;
+  float cosLon = a_sphere.w;
+  float sinRelativeLon = sinLon * u_viewSinCos.y - cosLon * u_viewSinCos.x;
+  float cosRelativeLon = cosLon * u_viewSinCos.y + sinLon * u_viewSinCos.x;
+  float x3 = cosLat * sinRelativeLon;
+  float y3 = sinLat;
+  float z3 = cosLat * cosRelativeLon;
+  float yTilted = y3 * u_tiltSinCos.y - z3 * u_tiltSinCos.x;
+  float zTilted = y3 * u_tiltSinCos.x + z3 * u_tiltSinCos.y;
+  bool atmosphere = a_colorGain.w < 0.0;
+  float particleKind = abs(a_colorGain.w);
+  bool nightLight = particleKind > 2.4;
+  bool coastSignal = !nightLight && particleKind > 1.08;
+  if (atmosphere) {
+    x3 = cosLat;
+    yTilted = sinLat;
+    zTilted = 0.018;
+  }
+
+  // The globe is projected once in its own stable spherical coordinates,
+  // then its local tangent plane is foreshortened by the corneal basis.
+  // Moving the reflection therefore changes surface perspective without
+  // stretching latitude/longitude independently.
+  vec2 globeLocal = vec2(x3 * u_globeRadius.x, -yTilted * u_globeRadius.y);
+  float phaseUnit = a_metrics.z * 0.5 + 0.5;
+  float resolveDelay = atmosphere
+    ? 0.0
+    : nightLight
+      ? 0.035 + phaseUnit * 0.055
+      : coastSignal
+        ? 0.075 + phaseUnit * 0.065
+        : 0.14 + phaseUnit * 0.075;
+  float reflectionResolve = smoothstep(resolveDelay, atmosphere ? 0.48 : 0.94, u_earthReveal);
+  // The reflection first catches as a compressed corneal horizon. Geography
+  // resolves only after that glint has established that this is reflected
+  // light on the eye, not a second object placed inside it.
+  vec2 horizonLocal = vec2(globeLocal.x * 0.62, -u_globeRadius.y * 0.12 + globeLocal.y * 0.045);
+  float horizonAffinity = atmosphere ? 1.0 : nightLight ? 0.82 : coastSignal ? 0.58 : particleKind < 0.3 ? 0.12 : 0.22;
+  vec2 arrivalLocal = mix(globeLocal, horizonLocal, horizonAffinity);
+  vec2 resolvedLocal = mix(arrivalLocal, globeLocal, reflectionResolve);
+  // Reveal from the reflected globe's local lower rim toward its upper rim.
+  // The mask is evaluated before the corneal basis, so moving the reflection
+  // preserves spherical geography and lets the existing affine projection
+  // carry both the reveal direction and the small upward settling motion.
+  float localBottomness = clamp(globeLocal.y / max(1.0, u_globeRadius.y) * 0.5 + 0.5, 0.0, 1.0);
+  float kindDelay = atmosphere ? -0.07 : nightLight ? -0.025 : coastSignal ? 0.018 : particleKind < 0.3 ? 0.13 : 0.075;
+  float grainOffset = ((phaseUnit - 0.5) * 0.095 + a_metrics.w * 0.032) * u_earthGrain;
+  float sweepThreshold = mix(0.7, 0.045, localBottomness) + kindDelay + grainOffset + x3 * x3 * 0.038;
+  float sweepWindow = 0.19 + u_earthGrain * 0.028;
+  float sweepPhase = clamp((u_earthReveal - sweepThreshold) / max(0.001, sweepWindow), 0.0, 1.0);
+  float surfaceSweep = sweepPhase * sweepPhase * (3.0 - 2.0 * sweepPhase);
+  float arrivalPulse = sin(sweepPhase * 3.14159265);
+  float liftClass = atmosphere ? 1.08 : nightLight ? 1.0 : coastSignal ? 0.68 : 0.24;
+  resolvedLocal.y += u_globeRadius.y * 0.064 * u_earthLift * liftClass * (1.0 - surfaceSweep);
+  vec2 position = u_globeCenter + u_corneaBasis * resolvedLocal;
+  float eyeProgress = (position.x - u_outer.x) / max(1.0, u_inner.x - u_outer.x);
+  vec2 upper = cubicPoint(u_outer, u_upperC1, u_upperC2, u_inner, clamp(eyeProgress, 0.0, 1.0));
+  vec2 lower = cubicPoint(u_outer, u_lowerC2, u_lowerC1, u_inner, clamp(eyeProgress, 0.0, 1.0));
+  float verticalClearance = min(position.y - upper.y, lower.y - position.y);
+  float cornerClearance = min(position.x - u_outer.x, u_inner.x - position.x) * 0.38;
+  float edgeClearance = min(verticalClearance, cornerClearance);
+  // The stencil is the hard anatomical boundary. This narrow soft edge seals
+  // the reflection to both lids without leaving the previous dark moat.
+  float eyelidFade = smoothstep(-1.4, 1.2, edgeClearance);
+  float lidContact = 1.0 + (1.0 - smoothstep(0.0, 8.0, edgeClearance)) * (atmosphere ? 0.24 : 0.09);
+
+  float normalizedX = eyeProgress * 2.0 - 1.0;
+  float normalizedY = (position.y - u_eyeCenter.y) / max(1.0, u_eyeSize.y * 0.35);
+  float cornealDistance = length(vec2(normalizedX * 0.82, normalizedY * 0.72));
+  float cornealGain = clamp(1.12 - cornealDistance * 0.67, 0.28, 1.0);
+  float leftCornerAmount = clamp((-normalizedX - 0.34) / 0.58, 0.0, 1.0);
+  float lowerAmount = clamp((normalizedY + 0.08) / 0.92, 0.0, 1.0);
+  float cornerShade = 1.0 - leftCornerAmount * (0.3 + lowerAmount * 0.32);
+  float shimmerWave = u_shimmerSinCos.x * a_metrics.w + u_shimmerSinCos.y * a_metrics.z;
+  float shimmer = particleKind > 2.4
+    ? 0.94 + shimmerWave * 0.06
+    : particleKind > 1.1
+      ? 0.9 + shimmerWave * 0.1
+      : 0.82 + shimmerWave * 0.18;
+  float limb = 1.0 - smoothstep(0.035, 0.34, zTilted);
+  float rightQuarter = smoothstep(-0.52, 0.02, x3);
+  float upperQuarter = smoothstep(-0.22, 0.12, yTilted);
+  float reflectionCrop = rightQuarter * upperQuarter;
+  float visibility = atmosphere ? 1.18 : 0.28 + zTilted * 0.44 + limb * 0.58;
+  float arrivalGain = 1.0 + arrivalPulse * (atmosphere ? 0.42 : nightLight ? 0.82 : coastSignal ? 0.3 : 0.08);
+
+  float valid = step(0.0, zTilted) * step(0.0, eyeProgress) * step(eyeProgress, 1.0);
+  v_alpha = min(1.0, a_metrics.y * visibility * particleKind * u_earthGain * shimmer * eyelidFade * lidContact * cornealGain * cornerShade * reflectionCrop * reflectionResolve * surfaceSweep * arrivalGain) * valid;
+  v_color = a_colorGain.rgb;
+  float radius = max(0.34, a_metrics.x * (atmosphere ? 0.78 : 0.62) * (1.0 + arrivalPulse * (nightLight ? 0.34 : atmosphere ? 0.16 : 0.06)));
+  vec2 pixelPosition = position + a_corner * radius * 2.0;
+  gl_Position = vec4(
+    pixelPosition.x / u_resolution.x * 2.0 - 1.0,
+    1.0 - pixelPosition.y / u_resolution.y * 2.0,
+    0.0,
+    1.0
+  );
+  v_local = a_corner * 2.0;
+}
+`;
+
+const EARTH_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 v_local;
+in vec3 v_color;
+in float v_alpha;
+out vec4 outColor;
+void main() {
+  if (v_alpha <= 0.001) discard;
+  float distanceToEdge = length(v_local) - 1.0;
+  float antialias = max(fwidth(distanceToEdge), 0.045);
+  float coverage = 1.0 - smoothstep(-antialias, antialias, distanceToEdge);
+  if (coverage <= 0.002) discard;
+  outColor = vec4(v_color, v_alpha * coverage);
+}
+`;
+
+function compileShader(gl: WebGL2RenderingContext, type: number, source: string) {
+  const shader = gl.createShader(type);
+  if (!shader) throw new Error("Unable to allocate a shader.");
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const message = gl.getShaderInfoLog(shader) ?? "Unknown shader error";
+    gl.deleteShader(shader);
+    throw new Error(message);
+  }
+  return shader;
+}
+
+function createProgram(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string) {
+  const vertex = compileShader(gl, gl.VERTEX_SHADER, vertexSource);
+  const fragment = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource);
+  const program = gl.createProgram();
+  if (!program) throw new Error("Unable to allocate a shader program.");
+  gl.attachShader(program, vertex);
+  gl.attachShader(program, fragment);
+  gl.linkProgram(program);
+  gl.deleteShader(vertex);
+  gl.deleteShader(fragment);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const message = gl.getProgramInfoLog(program) ?? "Unknown program link error";
+    gl.deleteProgram(program);
+    throw new Error(message);
+  }
+  return program;
+}
+
+function getUniforms(gl: WebGL2RenderingContext, program: WebGLProgram, names: string[]) {
+  return Object.fromEntries(names.map((name) => [name, gl.getUniformLocation(program, name)])) as ProgramUniforms;
+}
+
+function cubicPoint(p0: { x: number; y: number }, p1: { x: number; y: number }, p2: { x: number; y: number }, p3: { x: number; y: number }, t: number) {
+  const mt = 1 - t;
+  const a = mt * mt * mt;
+  const b = 3 * mt * mt * t;
+  const c = 3 * mt * t * t;
+  const d = t * t * t;
+  return { x: p0.x * a + p1.x * b + p2.x * c + p3.x * d, y: p0.y * a + p1.y * b + p2.y * c + p3.y * d };
+}
+
+const DEFAULT_CORNEA_DEPTH = Math.sqrt(1 - Math.min(0.94, (-0.405 / 0.62) ** 2 + (0.54 / 0.88) ** 2));
+
+function writeCorneaBasis(frame: EyeRenderFrame, centerX: number, centerY: number, target: Float32Array) {
+  // Orthographic projection of a spherical cornea has one stable tangent
+  // axis and one foreshortened radial axis. Normalizing against the approved
+  // default pose keeps that pose pixel-identical while making X/Y edits obey
+  // the eye surface instead of deforming an arbitrary 2D ellipse.
+  const metricX = (centerX - frame.centerX) / Math.max(1, frame.eyeW * 0.62);
+  const metricY = (centerY - frame.centerY) / Math.max(1, frame.eyeH * 0.88);
+  const depth = Math.sqrt(1 - Math.min(0.94, metricX * metricX + metricY * metricY));
+  const radialScale = Math.max(0.78, Math.min(1.18, depth / DEFAULT_CORNEA_DEPTH));
+  const deltaX = centerX - frame.centerX;
+  const deltaY = centerY - frame.centerY;
+  const inverseLength = 1 / Math.max(1e-6, Math.hypot(deltaX, deltaY));
+  const radialX = deltaX * inverseLength;
+  const radialY = deltaY * inverseLength;
+  const cross = (radialScale - 1) * radialX * radialY;
+  target[0] = radialY * radialY + radialScale * radialX * radialX;
+  target[1] = cross;
+  target[2] = cross;
+  target[3] = radialX * radialX + radialScale * radialY * radialY;
+  return target;
+}
+
+export class EyeParticleRenderer {
+  static create(canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext("webgl2", {
+      alpha: true,
+      antialias: false,
+      depth: false,
+      stencil: true,
+      desynchronized: true,
+      powerPreference: "high-performance",
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: false,
+    });
+    if (!gl) return CanvasEyeFallbackRenderer.create(canvas);
+    try {
+      canvas.dataset.renderer = "webgl2";
+      return new EyeParticleRenderer(gl);
+    } catch (error) {
+      console.error("Particle renderer initialization failed", error);
+      return null;
+    }
+  }
+
+  readonly mode = "gpu" as const;
+
+  private readonly gl: WebGL2RenderingContext;
+  private readonly particleProgram: WebGLProgram;
+  private readonly apertureProgram: WebGLProgram;
+  private readonly radialProgram: WebGLProgram;
+  private readonly earthProgram: WebGLProgram;
+  private readonly particleUniforms: ProgramUniforms;
+  private readonly apertureUniforms: ProgramUniforms;
+  private readonly radialUniforms: ProgramUniforms;
+  private readonly earthUniforms: ProgramUniforms;
+  private readonly quadBuffer: WebGLBuffer;
+  private readonly apertureBuffer: WebGLBuffer;
+  private readonly apertureVao: WebGLVertexArrayObject;
+  private readonly radialVao: WebGLVertexArrayObject;
+  private readonly apertureVertices = new Float32Array((APERTURE_SAMPLES * 2 + 4) * 2);
+  private readonly corneaBasis = new Float32Array(4);
+  private interiorPoints: ParticleGroup | null = null;
+  private interiorStreaks: ParticleGroup | null = null;
+  private lidPoints: ParticleGroup | null = null;
+  private lidStreaks: ParticleGroup | null = null;
+  private earthPoints: ParticleGroup | null = null;
+  private pixelWidth = 1;
+  private pixelHeight = 1;
+
+  private constructor(gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    this.particleProgram = createProgram(gl, PARTICLE_VERTEX, PARTICLE_FRAGMENT);
+    this.apertureProgram = createProgram(gl, APERTURE_VERTEX, APERTURE_FRAGMENT);
+    this.radialProgram = createProgram(gl, RADIAL_VERTEX, RADIAL_FRAGMENT);
+    this.earthProgram = createProgram(gl, EARTH_VERTEX, EARTH_FRAGMENT);
+    this.particleUniforms = getUniforms(gl, this.particleProgram, [
+      "u_resolution", "u_center", "u_pointer", "u_irisR", "u_lidScale", "u_irisScale", "u_blinkClosure",
+      "u_entranceProgress", "u_introSettled", "u_interiorReveal", "u_brightness", "u_irisGlow", "u_shape", "u_drift", "u_twinkle", "u_flowSinCos", "u_flowAmount", "u_flowReverse", "u_ambientPass",
+    ]);
+    this.apertureUniforms = getUniforms(gl, this.apertureProgram, ["u_resolution"]);
+    this.radialUniforms = getUniforms(gl, this.radialProgram, ["u_resolution", "u_center", "u_radius", "u_color", "u_alpha", "u_softStart", "u_ringInner", "u_quadrant"]);
+    this.earthUniforms = getUniforms(gl, this.earthProgram, [
+      "u_resolution", "u_globeCenter", "u_globeRadius", "u_corneaBasis", "u_viewSinCos", "u_tiltSinCos", "u_shimmerSinCos", "u_eyeCenter", "u_eyeSize",
+      "u_outer", "u_inner", "u_upperC1", "u_upperC2", "u_lowerC1", "u_lowerC2", "u_earthGain", "u_earthReveal", "u_earthLift", "u_earthGrain",
+    ]);
+
+    const quadBuffer = gl.createBuffer();
+    const apertureBuffer = gl.createBuffer();
+    const apertureVao = gl.createVertexArray();
+    const radialVao = gl.createVertexArray();
+    if (!quadBuffer || !apertureBuffer || !apertureVao || !radialVao) throw new Error("Unable to allocate GPU buffers.");
+    this.quadBuffer = quadBuffer;
+    this.apertureBuffer = apertureBuffer;
+    this.apertureVao = apertureVao;
+    this.radialVao = radialVao;
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, QUAD_VERTICES, gl.STATIC_DRAW);
+
+    gl.bindVertexArray(radialVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+    gl.bindVertexArray(apertureVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, apertureBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, this.apertureVertices.byteLength, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendEquation(gl.FUNC_ADD);
+  }
+
+  resize(pixelWidth: number, pixelHeight: number) {
+    this.pixelWidth = Math.max(1, pixelWidth);
+    this.pixelHeight = Math.max(1, pixelHeight);
+    this.gl.viewport(0, 0, this.pixelWidth, this.pixelHeight);
+  }
+
+  upload(interior: EyeParticleInput[], lids: EyeParticleInput[], globe: GlobeParticleInput[]) {
+    this.deleteGroup(this.interiorPoints);
+    this.deleteGroup(this.interiorStreaks);
+    this.deleteGroup(this.lidPoints);
+    this.deleteGroup(this.lidStreaks);
+    this.deleteGroup(this.earthPoints);
+    this.interiorPoints = this.createParticleGroup(interior.filter((dot) => dot.shape === "point"));
+    this.interiorStreaks = this.createParticleGroup(interior.filter((dot) => dot.shape === "streak"));
+    this.lidPoints = this.createParticleGroup(lids.filter((dot) => dot.shape === "point"));
+    this.lidStreaks = this.createParticleGroup(lids.filter((dot) => dot.shape === "streak"));
+    this.earthPoints = this.createEarthGroup(globe);
+  }
+
+  draw(frame: EyeRenderFrame) {
+    const gl = this.gl;
+    gl.viewport(0, 0, this.pixelWidth, this.pixelHeight);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clearStencil(0);
+    gl.stencilMask(0xff);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+
+    // Before the aperture exists, the future iris/sclera particles remain in
+    // the same latent field as the muscle particles. This inexpensive extra
+    // instanced pass disappears once the ocular surface has resolved.
+    if (frame.entranceProgress < 0.82) {
+      gl.disable(gl.STENCIL_TEST);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      this.prepareParticleProgram(frame, 1);
+      this.drawParticleGroup(this.interiorPoints, 0);
+      this.drawParticleGroup(this.interiorStreaks, 1);
+    }
+
+    this.writeApertureStencil(frame);
+    gl.colorMask(true, true, true, true);
+    gl.stencilMask(0x00);
+    gl.stencilFunc(gl.EQUAL, 1, 0xff);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    gl.enable(gl.STENCIL_TEST);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    this.prepareParticleProgram(frame, 0);
+    this.drawParticleGroup(this.interiorPoints, 0);
+    this.drawParticleGroup(this.interiorStreaks, 1);
+
+    const pupilX = frame.centerX + frame.pointerX * (1 - frame.blinkClosure * 0.78);
+    const pupilY = frame.centerY + frame.pointerY * (1 - frame.blinkClosure * 0.78) - frame.irisR * 0.075 * frame.blinkClosure;
+    const pupilRadius = frame.irisR * 0.31 * frame.irisScale * 1.35;
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this.drawRadial(frame, pupilX, pupilY, pupilRadius, pupilRadius, [0, 0, 8 / 255], 1, 0.72);
+
+    if (frame.earth > 0.01 && frame.earthReveal > 0.001) {
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      this.drawEarth(frame);
+    }
+
+    gl.disable(gl.STENCIL_TEST);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this.prepareParticleProgram(frame, 0);
+    this.drawParticleGroup(this.lidPoints, 0);
+    this.drawParticleGroup(this.lidStreaks, 1);
+    gl.bindVertexArray(null);
+    return true;
+  }
+
+  dispose() {
+    const gl = this.gl;
+    this.deleteGroup(this.interiorPoints);
+    this.deleteGroup(this.interiorStreaks);
+    this.deleteGroup(this.lidPoints);
+    this.deleteGroup(this.lidStreaks);
+    this.deleteGroup(this.earthPoints);
+    gl.deleteBuffer(this.quadBuffer);
+    gl.deleteBuffer(this.apertureBuffer);
+    gl.deleteVertexArray(this.apertureVao);
+    gl.deleteVertexArray(this.radialVao);
+    gl.deleteProgram(this.particleProgram);
+    gl.deleteProgram(this.apertureProgram);
+    gl.deleteProgram(this.radialProgram);
+    gl.deleteProgram(this.earthProgram);
+  }
+
+  private createParticleGroup(points: EyeParticleInput[]) {
+    const gl = this.gl;
+    const vao = gl.createVertexArray();
+    const buffer = gl.createBuffer();
+    if (!vao || !buffer) throw new Error("Unable to allocate a particle group.");
+    const data = new Float32Array(points.length * PARTICLE_STRIDE);
+    for (let i = 0; i < points.length; i += 1) {
+      const dot = points[i];
+      if (!dot) continue;
+      const offset = i * PARTICLE_STRIDE;
+      const color = PARTICLE_COLORS[dot.colorIndex ?? 0] ?? PARTICLE_COLORS[0];
+      const layer = dot.layer === "lid" ? 0 : dot.layer === "sclera" ? 1 : dot.layer === "iris" ? 2 : 3;
+      data.set([
+        dot.x, dot.y,
+        dot.closeX ?? dot.x, dot.closeY ?? dot.y,
+        dot.latentX ?? dot.x, dot.latentY ?? dot.y,
+        dot.cosAngle ?? 1, dot.sinAngle ?? 0,
+        dot.closeCosAngle ?? dot.cosAngle ?? 1, dot.closeSinAngle ?? dot.sinAngle ?? 0,
+        dot.length, dot.size, dot.alpha, layer,
+        dot.sinPhase ?? Math.sin(dot.phase), dot.cosPhase ?? Math.cos(dot.phase), dot.phase / (Math.PI * 2),
+        color[0], color[1], color[2],
+        dot.revealAt ?? 0.12,
+        dot.blinkDelay ?? 0,
+        dot.blinkFlex ?? 0,
+        dot.blinkCurl ?? 0,
+        dot.sinFlowPhase ?? 0,
+        dot.cosFlowPhase ?? 1,
+        dot.flowStrength ?? 0,
+        dot.flowGain ?? 0,
+      ], offset);
+    }
+
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    const stride = PARTICLE_STRIDE * 4;
+    this.instanceAttribute(1, 2, stride, 0);
+    this.instanceAttribute(2, 2, stride, 2);
+    this.instanceAttribute(3, 2, stride, 4);
+    this.instanceAttribute(4, 2, stride, 6);
+    this.instanceAttribute(5, 2, stride, 8);
+    this.instanceAttribute(6, 4, stride, 10);
+    this.instanceAttribute(7, 3, stride, 14);
+    this.instanceAttribute(8, 3, stride, 17);
+    this.instanceAttribute(9, 1, stride, 20);
+    this.instanceAttribute(10, 3, stride, 21);
+    this.instanceAttribute(11, 4, stride, 24);
+    gl.bindVertexArray(null);
+    return { vao, buffer, count: points.length };
+  }
+
+  private createEarthGroup(points: GlobeParticleInput[]) {
+    const gl = this.gl;
+    const vao = gl.createVertexArray();
+    const buffer = gl.createBuffer();
+    if (!vao || !buffer) throw new Error("Unable to allocate the globe group.");
+    const data = new Float32Array(points.length * GLOBE_STRIDE);
+    for (let i = 0; i < points.length; i += 1) {
+      const dot = points[i];
+      if (!dot) continue;
+      const color = GLOBE_COLORS[dot.colorIndex ?? 0] ?? GLOBE_COLORS[0];
+      data.set([
+        dot.sinLat ?? 0, dot.cosLat ?? 1, dot.sinLon ?? 0, dot.cosLon ?? 1,
+        dot.size, dot.alpha, dot.sinPhase ?? Math.sin(dot.phase), dot.cosPhase ?? Math.cos(dot.phase),
+        color[0], color[1], color[2], dot.kindGain ?? 1,
+      ], i * GLOBE_STRIDE);
+    }
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    const stride = GLOBE_STRIDE * 4;
+    this.instanceAttribute(1, 4, stride, 0);
+    this.instanceAttribute(2, 4, stride, 4);
+    this.instanceAttribute(3, 4, stride, 8);
+    gl.bindVertexArray(null);
+    return { vao, buffer, count: points.length };
+  }
+
+  private instanceAttribute(location: number, size: number, stride: number, floatOffset: number) {
+    const gl = this.gl;
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, floatOffset * 4);
+    gl.vertexAttribDivisor(location, 1);
+  }
+
+  private deleteGroup(group: ParticleGroup | null) {
+    if (!group) return;
+    this.gl.deleteVertexArray(group.vao);
+    this.gl.deleteBuffer(group.buffer);
+  }
+
+  private prepareParticleProgram(frame: EyeRenderFrame, ambientPass: number) {
+    const gl = this.gl;
+    const uniforms = this.particleUniforms;
+    gl.useProgram(this.particleProgram);
+    gl.uniform2f(uniforms.u_resolution, frame.width, frame.height);
+    gl.uniform2f(uniforms.u_center, frame.centerX, frame.centerY);
+    gl.uniform2f(uniforms.u_pointer, frame.pointerX, frame.pointerY);
+    gl.uniform1f(uniforms.u_irisR, frame.irisR);
+    gl.uniform1f(uniforms.u_lidScale, frame.lidScale);
+    gl.uniform1f(uniforms.u_irisScale, frame.irisScale);
+    gl.uniform1f(uniforms.u_blinkClosure, frame.blinkClosure);
+    gl.uniform1f(uniforms.u_entranceProgress, frame.entranceProgress);
+    gl.uniform1f(uniforms.u_introSettled, frame.introSettled ? 1 : 0);
+    gl.uniform1f(uniforms.u_interiorReveal, frame.interiorReveal);
+    gl.uniform1f(uniforms.u_brightness, frame.brightness);
+    gl.uniform1f(uniforms.u_irisGlow, frame.irisGlow);
+    gl.uniform4f(uniforms.u_drift, Math.sin(frame.time * 0.00028), Math.cos(frame.time * 0.00028), Math.sin(frame.time * 0.00031), Math.cos(frame.time * 0.00031));
+    gl.uniform2f(uniforms.u_twinkle, Math.sin(frame.time * 0.0011), Math.cos(frame.time * 0.0011));
+    const flowTime = frame.time * 0.00102 * frame.flowSpeed;
+    gl.uniform2f(uniforms.u_flowSinCos, Math.sin(flowTime), Math.cos(flowTime));
+    gl.uniform1f(uniforms.u_flowAmount, frame.muscleFlow);
+    gl.uniform1f(uniforms.u_flowReverse, frame.flowReverse);
+    gl.uniform1f(uniforms.u_ambientPass, ambientPass);
+  }
+
+  private drawParticleGroup(group: ParticleGroup | null, shape: number) {
+    if (!group || group.count === 0) return;
+    const gl = this.gl;
+    gl.uniform1f(this.particleUniforms.u_shape, shape);
+    gl.bindVertexArray(group.vao);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, group.count);
+  }
+
+  private drawRadial(frame: EyeRenderFrame, centerX: number, centerY: number, radiusX: number, radiusY: number, color: readonly [number, number, number], alpha: number, softStart: number, ringInner = 0, quadrant = 0) {
+    const gl = this.gl;
+    const uniforms = this.radialUniforms;
+    gl.useProgram(this.radialProgram);
+    gl.uniform2f(uniforms.u_resolution, frame.width, frame.height);
+    gl.uniform2f(uniforms.u_center, centerX, centerY);
+    gl.uniform2f(uniforms.u_radius, radiusX, radiusY);
+    gl.uniform3f(uniforms.u_color, color[0], color[1], color[2]);
+    gl.uniform1f(uniforms.u_alpha, alpha);
+    gl.uniform1f(uniforms.u_softStart, softStart);
+    gl.uniform1f(uniforms.u_ringInner, ringInner);
+    gl.uniform1f(uniforms.u_quadrant, quadrant);
+    gl.bindVertexArray(this.radialVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+
+  private drawEarth(frame: EyeRenderFrame) {
+    if (!this.earthPoints || this.earthPoints.count === 0) return;
+    const gl = this.gl;
+    const uniforms = this.earthUniforms;
+    const viewLon = 104 * Math.PI / 180 + frame.time * 0.000012 * frame.globeSpeed;
+    const tilt = -0.22;
+    const globe = this.globeGeometry(frame);
+    gl.useProgram(this.earthProgram);
+    gl.uniform2f(uniforms.u_resolution, frame.width, frame.height);
+    gl.uniform2f(uniforms.u_globeCenter, globe.centerX, globe.centerY);
+    gl.uniform2f(uniforms.u_globeRadius, globe.radiusX, globe.radiusY);
+    gl.uniformMatrix2fv(uniforms.u_corneaBasis, false, globe.corneaBasis);
+    gl.uniform2f(uniforms.u_viewSinCos, Math.sin(viewLon), Math.cos(viewLon));
+    gl.uniform2f(uniforms.u_tiltSinCos, Math.sin(tilt), Math.cos(tilt));
+    gl.uniform2f(uniforms.u_shimmerSinCos, Math.sin(frame.time * 0.0012), Math.cos(frame.time * 0.0012));
+    gl.uniform2f(uniforms.u_eyeCenter, frame.centerX, frame.centerY);
+    gl.uniform2f(uniforms.u_eyeSize, frame.eyeW, frame.eyeH);
+    gl.uniform2f(uniforms.u_outer, frame.eye.outer.x, frame.eye.outer.y);
+    gl.uniform2f(uniforms.u_inner, frame.eye.inner.x, frame.eye.inner.y);
+    gl.uniform2f(uniforms.u_upperC1, frame.eye.upperC1.x, frame.eye.upperC1.y);
+    gl.uniform2f(uniforms.u_upperC2, frame.eye.upperC2.x, frame.eye.upperC2.y);
+    gl.uniform2f(uniforms.u_lowerC1, frame.eye.lowerC1.x, frame.eye.lowerC1.y);
+    gl.uniform2f(uniforms.u_lowerC2, frame.eye.lowerC2.x, frame.eye.lowerC2.y);
+    gl.uniform1f(uniforms.u_earthGain, frame.earth * frame.brightness);
+    gl.uniform1f(uniforms.u_earthReveal, frame.earthReveal);
+    gl.uniform1f(uniforms.u_earthLift, frame.earthLift);
+    gl.uniform1f(uniforms.u_earthGrain, frame.earthGrain);
+    gl.bindVertexArray(this.earthPoints.vao);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.earthPoints.count);
+  }
+
+  private globeGeometry(frame: EyeRenderFrame) {
+    const scale = frame.earthScale * frame.irisScale;
+    const centerX = frame.centerX + frame.eyeW * frame.earthX + frame.pointerX * 0.42;
+    const centerY = frame.centerY + frame.eyeH * frame.earthY + frame.pointerY * 0.42;
+    const corneaBasis = writeCorneaBasis(frame, centerX, centerY, this.corneaBasis);
+    return {
+      centerX,
+      centerY,
+      radiusX: frame.eyeW * 0.53 * scale,
+      radiusY: frame.eyeW * 0.355 * scale,
+      corneaBasis,
+    };
+  }
+
+  private writeApertureStencil(frame: EyeRenderFrame) {
+    const gl = this.gl;
+    const vertices = this.apertureVertices;
+    let cursor = 0;
+    vertices[cursor++] = frame.centerX;
+    vertices[cursor++] = frame.centerY;
+    for (let i = 0; i <= APERTURE_SAMPLES; i += 1) {
+      const t = i / APERTURE_SAMPLES;
+      const point = cubicPoint(frame.eye.outer, frame.eye.upperC1, frame.eye.upperC2, frame.eye.inner, t);
+      vertices[cursor++] = point.x;
+      vertices[cursor++] = point.y;
+    }
+    for (let i = APERTURE_SAMPLES; i >= 0; i -= 1) {
+      const t = i / APERTURE_SAMPLES;
+      const point = cubicPoint(frame.eye.outer, frame.eye.lowerC2, frame.eye.lowerC1, frame.eye.inner, t);
+      vertices[cursor++] = point.x;
+      vertices[cursor++] = point.y;
+    }
+    vertices[cursor++] = frame.eye.outer.x;
+    vertices[cursor++] = frame.eye.outer.y;
+
+    gl.enable(gl.STENCIL_TEST);
+    gl.stencilMask(0xff);
+    gl.stencilFunc(gl.ALWAYS, 1, 0xff);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+    gl.colorMask(false, false, false, false);
+    gl.useProgram(this.apertureProgram);
+    gl.uniform2f(this.apertureUniforms.u_resolution, frame.width, frame.height);
+    gl.bindVertexArray(this.apertureVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.apertureBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices.subarray(0, cursor));
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, cursor / 2);
+  }
+}
+
+const PARTICLE_COLOR_CSS = [
+  "rgb(240,238,233)",
+  "rgb(217,119,87)",
+  "rgb(167,139,255)",
+  "rgb(83,168,255)",
+  "rgb(69,92,255)",
+  "rgb(207,84,255)",
+];
+
+const GLOBE_COLOR_CSS = [
+  "rgb(240,238,233)",
+  "rgb(83,168,255)",
+  "rgb(167,139,255)",
+  "rgb(69,92,255)",
+  "rgb(217,119,87)",
+];
+
+function clampUnit(value: number) {
+  return Math.max(0, Math.min(1, value));
+}
+
+function smoothUnit(value: number) {
+  const amount = clampUnit(value);
+  return amount * amount * amount * (amount * (amount * 6 - 15) + 10);
+}
+
+function mixNumber(a: number, b: number, amount: number) {
+  return a + (b - a) * amount;
+}
+
+class CanvasEyeFallbackRenderer {
+  static create(canvas: HTMLCanvasElement) {
+    const context = canvas.getContext("2d", { alpha: true, desynchronized: true });
+    if (!context) return null;
+    canvas.dataset.renderer = "canvas2d-fallback";
+    return new CanvasEyeFallbackRenderer(context);
+  }
+
+  readonly mode = "cpu" as const;
+  private readonly context: CanvasRenderingContext2D;
+  private interior: EyeParticleInput[] = [];
+  private lids: EyeParticleInput[] = [];
+  private globe: GlobeParticleInput[] = [];
+  private pixelWidth = 1;
+  private pixelHeight = 1;
+  private lastDrawTime = Number.NEGATIVE_INFINITY;
+  private readonly corneaBasis = new Float32Array(4);
+
+  private constructor(context: CanvasRenderingContext2D) {
+    this.context = context;
+  }
+
+  resize(pixelWidth: number, pixelHeight: number) {
+    this.pixelWidth = Math.max(1, pixelWidth);
+    this.pixelHeight = Math.max(1, pixelHeight);
+  }
+
+  upload(interior: EyeParticleInput[], lids: EyeParticleInput[], globe: GlobeParticleInput[]) {
+    this.interior = this.sample(interior, 3000);
+    this.lids = this.sample(lids, 3000);
+    const lights = globe.filter((dot) => (dot.kindGain ?? 1) >= 2.4);
+    const outline = globe.filter((dot) => (dot.kindGain ?? 1) >= 1.1 && (dot.kindGain ?? 1) < 2.4);
+    const support = globe.filter((dot) => (dot.kindGain ?? 1) < 1.1);
+    this.globe = [
+      ...this.sample(lights, 1550),
+      ...this.sample(outline, 1050),
+      ...this.sample(support, 700),
+    ];
+  }
+
+  draw(frame: EyeRenderFrame) {
+    if (frame.time - this.lastDrawTime < 1000 / 30) return false;
+    this.lastDrawTime = frame.time;
+    const context = this.context;
+    context.setTransform(this.pixelWidth / Math.max(1, frame.width), 0, 0, this.pixelHeight / Math.max(1, frame.height), 0, 0);
+    context.clearRect(0, 0, frame.width, frame.height);
+    context.lineCap = "round";
+    context.globalCompositeOperation = "lighter";
+
+    if (frame.entranceProgress < 0.82) this.drawParticles(context, this.interior, frame, true);
+
+    context.save();
+    this.traceEye(context, frame.eye);
+    context.clip();
+    this.drawParticles(context, this.interior, frame, false);
+
+    const pupilX = frame.centerX + frame.pointerX * (1 - frame.blinkClosure * 0.78);
+    const pupilY = frame.centerY + frame.pointerY * (1 - frame.blinkClosure * 0.78) - frame.irisR * 0.075 * frame.blinkClosure;
+    const pupilRadius = frame.irisR * 0.31 * frame.irisScale;
+    const pupil = context.createRadialGradient(pupilX, pupilY, 0, pupilX, pupilY, pupilRadius * 1.35);
+    pupil.addColorStop(0, "rgba(0,0,8,1)");
+    pupil.addColorStop(0.72, "rgba(1,1,15,0.98)");
+    pupil.addColorStop(1, "rgba(5,5,20,0)");
+    context.globalCompositeOperation = "source-over";
+    context.globalAlpha = 1;
+    context.fillStyle = pupil;
+    context.beginPath();
+    context.arc(pupilX, pupilY, pupilRadius * 1.35, 0, Math.PI * 2);
+    context.fill();
+
+    if (frame.earth > 0.01 && frame.earthReveal > 0.001) this.drawGlobe(context, frame);
+    context.restore();
+
+    context.globalCompositeOperation = "lighter";
+    this.drawParticles(context, this.lids, frame, false);
+    context.globalAlpha = 1;
+    return true;
+  }
+
+  dispose() {
+    this.interior = [];
+    this.lids = [];
+    this.globe = [];
+  }
+
+  private sample<T>(values: T[], maximum: number) {
+    if (values.length <= maximum) return values;
+    const stride = Math.ceil(values.length / maximum);
+    return values.filter((_, index) => index % stride === 0);
+  }
+
+  private traceEye(context: CanvasRenderingContext2D, eye: RenderEyeGeometry) {
+    context.beginPath();
+    context.moveTo(eye.outer.x, eye.outer.y);
+    context.bezierCurveTo(eye.upperC1.x, eye.upperC1.y, eye.upperC2.x, eye.upperC2.y, eye.inner.x, eye.inner.y);
+    context.bezierCurveTo(eye.lowerC1.x, eye.lowerC1.y, eye.lowerC2.x, eye.lowerC2.y, eye.outer.x, eye.outer.y);
+    context.closePath();
+  }
+
+  private drawParticles(context: CanvasRenderingContext2D, particles: EyeParticleInput[], frame: EyeRenderFrame, ambientPass: boolean) {
+    let fillColor = "";
+    let strokeColor = "";
+    const flowTime = frame.time * 0.00102 * frame.flowSpeed;
+    const flowSin = Math.sin(flowTime);
+    const flowCos = Math.cos(flowTime);
+    const progress = frame.introSettled ? 1 : clampUnit(frame.entranceProgress);
+    const observationFocus = smoothUnit((progress - 0.08) / 0.2);
+    for (const dot of particles) {
+      const lid = dot.layer === "lid";
+      const iris = dot.layer === "iris" || dot.layer === "galaxy";
+      let formation = 1;
+      let baseX = dot.x;
+      let baseY = dot.y;
+      let directionX = dot.cosAngle ?? 1;
+      let directionY = dot.sinAngle ?? 0;
+      let articulatedBlink = frame.blinkClosure;
+      let focusedX = frame.centerX + ((dot.latentX ?? dot.x) - frame.centerX) * mixNumber(1, 0.73, observationFocus);
+      let focusedY = frame.centerY + ((dot.latentY ?? dot.y) - frame.centerY) * mixNumber(1, 0.73, observationFocus);
+      const focusedVectorX = focusedX - frame.centerX;
+      const focusedVectorY = focusedY - frame.centerY;
+      const focusedRadius = Math.max(0.001, Math.hypot(focusedVectorX, focusedVectorY));
+      const pupilGuard = Math.max(0, frame.irisR * 0.62 - focusedRadius) * observationFocus * 0.58;
+      focusedX += focusedVectorX / focusedRadius * pupilGuard;
+      focusedY += focusedVectorY / focusedRadius * pupilGuard;
+      if (lid) {
+        formation = smoothUnit((progress - (dot.revealAt ?? 0.31)) / 0.19);
+        const blinkDelay = dot.blinkDelay ?? 0;
+        articulatedBlink = smoothUnit((frame.blinkClosure - blinkDelay) / Math.max(0.001, 1 - blinkDelay));
+        let articulatedX = mixNumber(dot.x, dot.closeX ?? dot.x, articulatedBlink);
+        let articulatedY = mixNumber(dot.y, dot.closeY ?? dot.y, articulatedBlink);
+        directionX = mixNumber(dot.cosAngle ?? 1, dot.closeCosAngle ?? dot.cosAngle ?? 1, articulatedBlink);
+        directionY = mixNumber(dot.sinAngle ?? 0, dot.closeSinAngle ?? dot.sinAngle ?? 0, articulatedBlink);
+        const inverseDirection = 1 / Math.max(1e-6, Math.hypot(directionX, directionY));
+        directionX *= inverseDirection;
+        directionY *= inverseDirection;
+        const muscleRoll = Math.sin(articulatedBlink * Math.PI);
+        articulatedX += directionY * (dot.blinkFlex ?? 0) * muscleRoll + directionX * (dot.blinkCurl ?? 0) * muscleRoll;
+        articulatedY -= directionX * (dot.blinkFlex ?? 0) * muscleRoll - directionY * (dot.blinkCurl ?? 0) * muscleRoll;
+        baseX = mixNumber(focusedX, articulatedX, formation);
+        baseY = mixNumber(focusedY, articulatedY, formation);
+      } else {
+        const layerStart = dot.layer === "sclera" ? 0.56 : dot.layer === "iris" ? 0.38 : 0.43;
+        const particleDelay = dot.phase / (Math.PI * 2) * (dot.layer === "sclera" ? 0.055 : 0.075);
+        formation = smoothUnit((progress - layerStart - particleDelay) / (dot.layer === "sclera" ? 0.22 : 0.24));
+        baseX = mixNumber(focusedX, dot.x, formation);
+        baseY = mixNumber(focusedY, dot.y, formation);
+      }
+
+      const latentAmount = 1 - formation;
+      const orbitGain = latentAmount * mixNumber(7.5, 2.2, observationFocus);
+      baseX += (Math.sin(frame.time * 0.00028) * (dot.cosPhase ?? 1) + Math.cos(frame.time * 0.00028) * (dot.sinPhase ?? 0)) * orbitGain;
+      baseY += (Math.cos(frame.time * 0.00031) * (dot.cosPhase ?? 1) - Math.sin(frame.time * 0.00031) * (dot.sinPhase ?? 0)) * orbitGain;
+
+      const scale = iris ? frame.irisScale : frame.lidScale;
+      const parallax = iris ? 1 : 0.22;
+      const parallaxDamping = 1 - frame.blinkClosure * 0.78;
+      const eyeRoll = iris ? -frame.irisR * 0.075 * frame.blinkClosure : 0;
+      let x = frame.centerX + (baseX - frame.centerX) * scale + frame.pointerX * parallax * parallaxDamping + Math.sin(frame.time * 0.00028 + dot.phase) * 0.7;
+      let y = frame.centerY + (baseY - frame.centerY) * scale + frame.pointerY * parallax * parallaxDamping + eyeRoll + Math.cos(frame.time * 0.00031 + dot.phase) * 0.5;
+      const forwardFlow = flowSin * (dot.cosFlowPhase ?? 1) - flowCos * (dot.sinFlowPhase ?? 0);
+      const reverseFlow = flowSin * (dot.cosFlowPhase ?? 1) + flowCos * (dot.sinFlowPhase ?? 0);
+      const flowWave = mixNumber(forwardFlow, reverseFlow, frame.flowReverse);
+      const flowPulse = smoothUnit((0.5 + flowWave * 0.5 - 0.28) / 0.72);
+      if (lid) {
+        const flowMotion = (dot.flowStrength ?? 0) * frame.muscleFlow * (1 - articulatedBlink * 0.34);
+        x += directionX * flowWave * flowMotion + directionY * (flowPulse - 0.46) * flowMotion * 0.24;
+        y += directionY * flowWave * flowMotion - directionX * (flowPulse - 0.46) * flowMotion * 0.24;
+      }
+      const twinkle = 0.78 + Math.sin(frame.time * 0.0011 + dot.phase) * 0.22;
+      const layerGain = iris ? frame.irisGlow : lid ? 1.18 : 1;
+      const normalReveal = lid ? 0.055 + formation * 0.945 : formation * frame.interiorReveal;
+      const ambientReveal = (1 - formation) * (dot.layer === "sclera" ? 0.024 : dot.layer === "iris" ? 0.036 : 0.03);
+      const revealGain = ambientPass ? ambientReveal : normalReveal;
+      const flowLift = lid ? 1 + flowPulse * (dot.flowGain ?? 0) * frame.muscleFlow * (0.72 + articulatedBlink * 0.28) : 1;
+      const alpha = Math.min(1, dot.alpha * frame.brightness * layerGain * twinkle * revealGain * (lid ? 1 + articulatedBlink * 0.16 : 1) * flowLift);
+      if (alpha <= 0.001) continue;
+      const color = PARTICLE_COLOR_CSS[dot.colorIndex ?? 0] ?? PARTICLE_COLOR_CSS[0];
+      context.globalAlpha = alpha;
+      if (dot.shape === "point") {
+        if (fillColor !== color) {
+          fillColor = color;
+          context.fillStyle = color;
+        }
+        context.beginPath();
+        context.arc(x, y, Math.max(0.26, dot.size * 0.53), 0, Math.PI * 2);
+        context.fill();
+      } else {
+        if (strokeColor !== color) {
+          strokeColor = color;
+          context.strokeStyle = color;
+        }
+        const length = dot.length * (dot.layer === "iris" ? 1 + frame.irisGlow * 0.08 : 1) * (0.68 + formation * 0.32);
+        context.lineWidth = Math.max(0.42, dot.size * 0.66);
+        context.beginPath();
+        context.moveTo(x - directionX * length * 0.5, y - directionY * length * 0.5);
+        context.lineTo(x + directionX * length * 0.5, y + directionY * length * 0.5);
+        context.stroke();
+      }
+    }
+  }
+
+  private drawGlobe(context: CanvasRenderingContext2D, frame: EyeRenderFrame) {
+    const scale = frame.earthScale * frame.irisScale;
+    const centerX = frame.centerX + frame.eyeW * frame.earthX + frame.pointerX * 0.42;
+    const centerY = frame.centerY + frame.eyeH * frame.earthY + frame.pointerY * 0.42;
+    const radiusX = frame.eyeW * 0.53 * scale;
+    const radiusY = frame.eyeW * 0.355 * scale;
+    const corneaBasis = writeCorneaBasis(frame, centerX, centerY, this.corneaBasis);
+    const gain = frame.earth * frame.brightness;
+    context.globalCompositeOperation = "lighter";
+
+    const viewLon = 104 * Math.PI / 180 + frame.time * 0.000012 * frame.globeSpeed;
+    const viewSin = Math.sin(viewLon);
+    const viewCos = Math.cos(viewLon);
+    const tilt = -0.22;
+    const tiltSin = Math.sin(tilt);
+    const tiltCos = Math.cos(tilt);
+    let fillColor = "";
+    for (const dot of this.globe) {
+      const atmosphere = (dot.kindGain ?? 1) < 0;
+      let x3: number;
+      let yTilted: number;
+      let zTilted: number;
+      if (atmosphere) {
+        x3 = dot.cosLat ?? 1;
+        yTilted = dot.sinLat ?? 0;
+        zTilted = 0.018;
+      } else {
+        const sinRelativeLon = (dot.sinLon ?? 0) * viewCos - (dot.cosLon ?? 1) * viewSin;
+        const cosRelativeLon = (dot.cosLon ?? 1) * viewCos + (dot.sinLon ?? 0) * viewSin;
+        x3 = (dot.cosLat ?? 1) * sinRelativeLon;
+        const y3 = dot.sinLat ?? 0;
+        const z3 = (dot.cosLat ?? 1) * cosRelativeLon;
+        yTilted = y3 * tiltCos - z3 * tiltSin;
+        zTilted = y3 * tiltSin + z3 * tiltCos;
+      }
+      if (zTilted <= 0) continue;
+      const rightQuarter = smoothUnit((x3 + 0.52) / 0.54);
+      const upperQuarter = smoothUnit((yTilted + 0.22) / 0.34);
+      const crop = rightQuarter * upperQuarter;
+      if (crop <= 0.005) continue;
+      const particleKind = Math.abs(dot.kindGain ?? 1);
+      const nightLight = particleKind > 2.4;
+      const coastSignal = !nightLight && particleKind > 1.08;
+      const phaseUnit = ((dot.sinPhase ?? 0) + 1) * 0.5;
+      const resolveDelay = atmosphere
+        ? 0
+        : nightLight
+          ? 0.035 + phaseUnit * 0.055
+          : coastSignal
+            ? 0.075 + phaseUnit * 0.065
+            : 0.14 + phaseUnit * 0.075;
+      const resolveEnd = atmosphere ? 0.48 : 0.94;
+      const reflectionResolve = smoothUnit((frame.earthReveal - resolveDelay) / Math.max(0.001, resolveEnd - resolveDelay));
+      if (reflectionResolve <= 0.001) continue;
+      const globeLocalX = x3 * radiusX;
+      const globeLocalY = -yTilted * radiusY;
+      const localBottomness = clampUnit(globeLocalY / Math.max(1, radiusY) * 0.5 + 0.5);
+      const kindDelay = atmosphere ? -0.07 : nightLight ? -0.025 : coastSignal ? 0.018 : particleKind < 0.3 ? 0.13 : 0.075;
+      const grainOffset = ((phaseUnit - 0.5) * 0.095 + (dot.cosPhase ?? 1) * 0.032) * frame.earthGrain;
+      const sweepThreshold = mixNumber(0.7, 0.045, localBottomness) + kindDelay + grainOffset + x3 * x3 * 0.038;
+      const sweepWindow = 0.19 + frame.earthGrain * 0.028;
+      const sweepPhase = clampUnit((frame.earthReveal - sweepThreshold) / Math.max(0.001, sweepWindow));
+      const surfaceSweep = smoothUnit(sweepPhase);
+      if (surfaceSweep <= 0.001) continue;
+      const arrivalPulse = Math.sin(sweepPhase * Math.PI);
+      const horizonAffinity = atmosphere ? 1 : nightLight ? 0.82 : coastSignal ? 0.58 : particleKind < 0.3 ? 0.12 : 0.22;
+      const horizonX = globeLocalX * 0.62;
+      const horizonY = -radiusY * 0.12 + globeLocalY * 0.045;
+      const arrivalX = mixNumber(globeLocalX, horizonX, horizonAffinity);
+      const arrivalY = mixNumber(globeLocalY, horizonY, horizonAffinity);
+      const liftClass = atmosphere ? 1.08 : nightLight ? 1 : coastSignal ? 0.68 : 0.24;
+      const localX = mixNumber(arrivalX, globeLocalX, reflectionResolve);
+      const localY = mixNumber(arrivalY, globeLocalY, reflectionResolve) + radiusY * 0.064 * frame.earthLift * liftClass * (1 - surfaceSweep);
+      const positionX = centerX + corneaBasis[0] * localX + corneaBasis[2] * localY;
+      const positionY = centerY + corneaBasis[1] * localX + corneaBasis[3] * localY;
+      const shimmerWave = Math.sin(frame.time * 0.0012 + dot.phase);
+      const shimmer = particleKind > 2.4 ? 0.94 + shimmerWave * 0.06 : particleKind > 1.1 ? 0.9 + shimmerWave * 0.1 : 0.82 + shimmerWave * 0.18;
+      const limb = 1 - smoothUnit((zTilted - 0.035) / 0.305);
+      const visibility = atmosphere ? 1.18 : 0.28 + zTilted * 0.44 + limb * 0.58;
+      const arrivalGain = 1 + arrivalPulse * (atmosphere ? 0.42 : nightLight ? 0.82 : coastSignal ? 0.3 : 0.08);
+      const alpha = Math.min(1, dot.alpha * visibility * particleKind * gain * shimmer * crop * reflectionResolve * surfaceSweep * arrivalGain);
+      const color = GLOBE_COLOR_CSS[dot.colorIndex ?? 0] ?? GLOBE_COLOR_CSS[0];
+      if (fillColor !== color) {
+        fillColor = color;
+        context.fillStyle = color;
+      }
+      context.globalAlpha = alpha;
+      context.beginPath();
+      const arrivalScale = 1 + arrivalPulse * (nightLight ? 0.34 : atmosphere ? 0.16 : 0.06);
+      context.arc(positionX, positionY, Math.max(0.34, dot.size * (atmosphere ? 0.78 : 0.62) * arrivalScale), 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+}

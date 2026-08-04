@@ -1,9 +1,11 @@
 import { useEffect } from 'react'
 import BackgroundScene from './components/BackgroundScene'
+import FinalEyeScene, { preloadFinalEyeScene } from './components/FinalEyeScene'
 import PageStage from './components/PageStage'
 import TOC from './components/TOC'
 import { experienceController } from './flow/experienceController'
 import { installPageClick, installPageWheel } from './flow/input'
+import { pageController } from './flow/pageController'
 import { useStore } from './flow/useStore'
 import styles from './App.module.css'
 
@@ -25,8 +27,13 @@ function isButterflyDebug(): boolean {
 export default function App() {
   const debug = isButterflyDebug()
   const experience = useStore(experienceController.store)
+  const page = useStore(pageController.store)
   const introDone = debug || experience.phase !== 'booting'
   const entered = debug || experience.phase === 'entered'
+  const closingPresent = page.currentId === 'about' || page.toId === 'about'
+  const closingExitProgress = page.currentId === 'about' && page.toId
+    ? page.progress
+    : 0
 
   useEffect(() => {
     if (debug) return
@@ -57,6 +64,12 @@ export default function App() {
     return () => { for (const c of cleanups) c() }
   }, [debug, entered])
 
+  useEffect(() => {
+    if (page.currentId === 'earth-observation' || page.toId === 'about') {
+      preloadFinalEyeScene()
+    }
+  }, [page.currentId, page.toId])
+
   if (debug) {
     return (
       <div className={styles.app} style={{ background: '#000' }}>
@@ -68,6 +81,7 @@ export default function App() {
   return (
     <div className={styles.app}>
       <BackgroundScene entered={entered} />
+      <FinalEyeScene present={closingPresent} exitProgress={closingExitProgress} />
       <div className={`${styles.chrome} ${entered ? styles.chromeReady : styles.chromeIntro}`}>
         <PageStage />
         <TOC />

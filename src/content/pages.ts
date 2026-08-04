@@ -38,8 +38,6 @@ export interface PageDef {
   /** A deliberately small closing surface beside the unresolved field. */
   closing?: {
     eyebrow: string
-    name: string
-    roles: string
     links: { label: string; href: string }[]
   }
 }
@@ -99,16 +97,12 @@ export const PAGES: PageDef[] = [
   },
   {
     id: 'about',
-    tocLabel: '04  About',
+    tocLabel: '04  Still Looking',
     title: 'Keyan Hu',
     italic: true,
-    subtitle:
-      'Geomatics by training. Working on<br>multimodal understanding & generation.',
-    meta: '// changsha · researcher · builder',
+    subtitle: 'Still looking.',
     closing: {
-      eyebrow: '04 / The observer',
-      name: 'Keyan Hu',
-      roles: 'Researcher · Builder · Observer',
+      eyebrow: '04 / STILL LOOKING',
       links: [
         { label: 'email', href: 'mailto:phycheor@gmail.com' },
         { label: 'github', href: 'https://github.com/KeyanHu-git' }

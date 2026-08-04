@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { initParticles, type ParticleHandle } from '../engine/particles'
 import type { TargetField } from '../engine/textTargets'
 import { buildTitleTextField } from '../engine/presets/text'
-import { buildLatentField } from '../engine/presets/latent'
+import { buildEyeHandoffField } from '../engine/presets/eyeHandoff'
 import { pageController, type PageState } from '../flow/pageController'
 import { resolveParticleStage } from '../flow/particleStageResolver'
 import { PAGES, type PageId, type PageDef } from '../content/pages'
@@ -23,10 +23,12 @@ import styles from './BackgroundScene.module.css'
 async function buildPageField(
   def: PageDef, viewportWidth: number, viewportHeight: number
 ): Promise<TargetField> {
-  // The closing scene returns the field to an unresolved distribution:
-  // no word, icon, photograph, or representational silhouette.
+  // The closing scene has its own particle renderer. The main title pool
+  // still needs destinations for particle-level continuity, but those
+  // destinations are an invisible handoff reservoir rather than a second
+  // final-page composition.
   if (def.id === 'about') {
-    return buildLatentField(viewportWidth, viewportHeight)
+    return buildEyeHandoffField(viewportWidth, viewportHeight)
   }
   return buildTitleTextField({
     text: def.title,
@@ -48,7 +50,11 @@ const ENTRY_LAYER_MS = 2600
 const easeInOutCubic = (x: number) =>
   x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2
 
-export default function BackgroundScene({ entered = false }: { entered?: boolean }) {
+export default function BackgroundScene({
+  entered = false,
+}: {
+  entered?: boolean
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const handleRef = useRef<ParticleHandle | null>(null)
   const fieldsRef = useRef<Map<PageId, TargetField>>(new Map())

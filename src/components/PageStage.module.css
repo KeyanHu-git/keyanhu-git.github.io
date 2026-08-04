@@ -200,80 +200,37 @@
 }
 
 /* ===== Closing scene =====
-   The final page is not another centred caption under a giant word.
-   Its unresolved particle field occupies the left; this quiet editorial
-   surface sits to its right and closes the loop explicitly. */
+   The eye carries the meaning; type closes the loop with three quiet exits. */
 .closing {
   position: absolute;
-  left: 57%;
-  top: 50%;
+  left: 63%;
+  top: 46%;
   transform: translateY(-50%);
-  width: min(29vw, 430px);
-  padding-left: 2rem;
+  width: min(28vw, 430px);
   pointer-events: auto;
 }
 
+.closingTitle {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin: 0 0 2.1rem;
+  font-family: var(--mono);
+  font-size: clamp(0.68rem, 0.9vw, 0.8rem);
+  font-weight: 400;
+  letter-spacing: 0.26em;
+  color: rgba(240, 238, 233, 0.9);
+  white-space: nowrap;
+}
+
+.closingIndex {
+  color: rgba(240, 238, 233, 0.35);
+}
+
 .closingRule {
-  position: absolute;
-  left: 0;
-  top: 0.15rem;
-  width: 1px;
-  height: 100%;
-  background: linear-gradient(
-    180deg,
-    rgba(217, 119, 87, 0),
-    rgba(217, 119, 87, 0.72) 24%,
-    rgba(167, 139, 255, 0.34) 76%,
-    rgba(167, 139, 255, 0)
-  );
-}
-
-.eyebrow,
-.closingMeta {
-  font-family: var(--mono);
-  text-transform: uppercase;
-  font-size: 0.68rem;
-  letter-spacing: var(--track-mono-wide);
-  color: var(--fg-faint);
-}
-
-.eyebrow {
-  margin-bottom: 1.4rem;
-}
-
-.closingName {
-  font-family: var(--serif);
-  font-weight: 300;
-  font-size: clamp(3rem, 5vw, 5.6rem);
-  line-height: 0.92;
-  letter-spacing: -0.04em;
-  color: var(--fg);
-  margin: 0 0 1.05rem;
-}
-
-.closingRoles {
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  letter-spacing: var(--track-mono);
-  text-transform: uppercase;
-  color: var(--accent);
-  margin-bottom: 2rem;
-}
-
-.closingStatement {
-  font-family: var(--serif);
-  font-size: clamp(1rem, 1.35vw, 1.25rem);
-  font-style: italic;
-  font-weight: 300;
-  line-height: 1.55;
-  color: var(--fg-dim);
-  margin-bottom: 1.15rem;
-}
-
-.closingMeta {
-  text-transform: lowercase;
-  letter-spacing: var(--track-mono);
-  margin-bottom: 2.35rem;
+  width: 2.1rem;
+  height: 1px;
+  background: rgba(217, 119, 87, 0.58);
 }
 
 .closingActions {
@@ -317,24 +274,15 @@
 
 @media (max-width: 879px) {
   .closing {
-    left: 50%;
-    top: 73%;
-    transform: translate(-50%, -50%);
-    width: min(84vw, 430px);
-    padding-left: 1.4rem;
+    left: 9%;
+    top: 65%;
+    transform: none;
+    width: 80%;
   }
 
-  .closingName {
-    font-size: clamp(2.5rem, 13vw, 4.4rem);
-  }
-
-  .eyebrow {
-    margin-bottom: 0.8rem;
-  }
-
-  .closingRoles,
-  .closingStatement,
-  .closingMeta {
-    margin-bottom: 0.8rem;
+  .closingTitle {
+    gap: 0.65rem;
+    margin-bottom: 1.45rem;
+    letter-spacing: 0.19em;
   }
 }

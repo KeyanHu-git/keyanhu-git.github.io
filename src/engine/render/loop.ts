@@ -26,6 +26,7 @@ import { applyWingPattern, type PatternDrawAttrs } from '../butterfly/pattern'
 import { SPINE_HALF, FW_ROOT_Z, HW_ROOT_Z } from '../butterfly/constants'
 import { createWingWakeContext, sampleWingWake, type WingWakeSample } from './wingWake'
 import { introProgress, sampleIntroWeights, smoothstep } from '../intro/timeline'
+import { FINAL_BUTTERFLY_DISSOLVE_MS } from '../../flow/finalSceneTiming'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -103,6 +104,11 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let introStart = 0
   let introDone = !!debugFreeze
   let introDoneEventSent = !!debugFreeze
+  let butterflyDissolve = 0
+  let butterflyDissolveStartedAt = -1
+  let butterflyExitFrom = 0
+  let wasExitingEye = false
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const flow = (x: number, y: number, t: number): [number, number] => {
     const a = 0.0035
     return [
@@ -183,6 +189,31 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const foxNext = nf ? stage.cx - nf.width / 2 : fox
     const foyNext = nf ? stage.cy - nf.height / 2 : foy
     const inFlight = nf !== null
+    const fromEyeHandoff = cf?.kind === 'handoff'
+    const toEyeHandoff = nf?.kind === 'handoff'
+    const eyeEnteringOrPresent = toEyeHandoff || (fromEyeHandoff && !inFlight)
+    const eyeExiting = fromEyeHandoff && inFlight && !toEyeHandoff
+
+    if (eyeEnteringOrPresent) {
+      if (butterflyDissolveStartedAt < 0) {
+        butterflyDissolveStartedAt = frameNow
+      }
+      const raw = reducedMotion
+        ? 1
+        : Math.min(1, (frameNow - butterflyDissolveStartedAt) / FINAL_BUTTERFLY_DISSOLVE_MS)
+      butterflyDissolve = raw
+      wasExitingEye = false
+    } else if (eyeExiting) {
+      if (!wasExitingEye) butterflyExitFrom = butterflyDissolve
+      butterflyDissolve = reducedMotion
+        ? 0
+        : butterflyExitFrom * (1 - smoothstep(0, 1, stage.transition))
+      wasExitingEye = true
+    } else {
+      butterflyDissolve = 0
+      butterflyDissolveStartedAt = -1
+      wasExitingEye = false
+    }
     const mouseAge = frameNow - mouse.lastMove
     const mouseSpeed = Math.hypot(mouse.vx, mouse.vy)
     const observerActive =
@@ -286,6 +317,54 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       const isTitle     = p.src === 'title'
       const isButterfly = p.src === 'butterfly'
       const isNoise     = p.src === 'noise'
+      const isSpine     = isButterfly && p.bKind === 1
+      const isAntenna   = isButterfly && p.bKind === 2
+      const isWing      = isButterfly && p.bKind === 0
+      const isJunction  = isButterfly && p.bKind === 3
+      let butterflyParticleFade = 0
+      let butterflyParticleUnravel = 0
+      let butterflyScatterStrength = 0
+
+      if (isButterfly && !debugFreeze && butterflyDissolve > 0.001) {
+        // Anatomical dissolve score. Wing tips leave first, then wing roots,
+        // antennae, junctions, and finally the spine from both ends inward.
+        // Existing per-particle attributes provide a restrained stagger.
+        const jitter = (p.hueSeed - 0.5) * 0.026
+        let fadeStart = 0
+        let fadeEnd = 1
+
+        if (isWing) {
+          const hindwingDelay = p.bWing === 1 ? 0.035 : 0
+          fadeStart = 0.035 + (1 - p.bU) * 0.165 + hindwingDelay + jitter
+          fadeEnd = fadeStart + 0.36
+          butterflyScatterStrength = 1
+        } else if (isAntenna) {
+          fadeStart = 0.43 + (1 - p.bU) * 0.075 + jitter
+          fadeEnd = fadeStart + 0.24
+          butterflyScatterStrength = 0.42
+        } else if (isJunction) {
+          fadeStart = 0.63 + jitter
+          fadeEnd = fadeStart + 0.20
+          butterflyScatterStrength = 0.08
+        } else {
+          const distanceFromThorax = Math.abs(p.bU * 2 - 1)
+          fadeStart = 0.70 + (1 - distanceFromThorax) * 0.115 + jitter
+          fadeEnd = Math.min(1, fadeStart + 0.18)
+        }
+
+        butterflyParticleFade = smoothstep(
+          fadeStart,
+          fadeEnd,
+          butterflyDissolve
+        )
+        if (butterflyScatterStrength > 0) {
+          butterflyParticleUnravel = smoothstep(
+            Math.max(0, fadeStart - 0.035),
+            Math.min(fadeEnd, fadeStart + 0.27),
+            butterflyDissolve
+          )
+        }
+      }
       let titleWake = 0
       let noiseWake = 0
       let windX = 0
@@ -334,6 +413,20 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           atx = wingFrame.x
           aty = wingFrame.y
           bfScale = wingFrame.scale
+        }
+
+        if (butterflyParticleUnravel > 0.001) {
+          // As a region loses light it also loses its rigid wing binding.
+          // Wings open into the surrounding flow; antennae and junctions move
+          // much less, while the spine only darkens in place.
+          const loosen = butterflyParticleUnravel * butterflyScatterStrength
+          const coherenceLoss = (isWing ? 0.72 : isAntenna ? 0.46 : 0.14) * loosen
+          atx = p.x + (atx - p.x) * (1 - coherenceLoss)
+          aty = p.y + (aty - p.y) * (1 - coherenceLoss)
+          const spreadX = p.bSide * (22 + p.bU * 104) + (p.hueSeed - 0.5) * 52
+          const spreadY = p.bV * 34 + p.introDepth * 26 - 16
+          atx += spreadX * loosen
+          aty += spreadY * loosen
         }
         hasAbsTarget = true
       }
@@ -446,11 +539,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           p.vy *= damp
         }
       }
-      const isSpine    = isButterfly && p.bKind === 1
-      const isAntenna  = isButterfly && p.bKind === 2
-      const isWing     = isButterfly && p.bKind === 0
-      const isJunction = isButterfly && p.bKind === 3
-
       // colour + render attributes
       // Spine near wing-attachment: lock palette toward rust/orange band
       // so the body→wing colour transition is continuous, not a hard
@@ -617,6 +705,29 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
 
       let alpha = Math.min(alphaCap, energy) * bindAlpha * tipFalloff * patternAlphaMul
+      if (isButterfly && butterflyParticleFade > 0) {
+        // Darken before disappearing instead of treating the butterfly as a
+        // single opacity layer. Structural particles retain their diameter
+        // longer, leaving a brief anatomical afterimage without a hard cut.
+        const retainedLight = 1 - butterflyParticleFade
+        const colorDim = 1 - butterflyParticleFade * 0.28
+        r *= colorDim
+        g *= colorDim
+        b *= colorDim
+        alpha *= retainedLight
+        drawSize *= 1 - butterflyParticleFade * (isWing ? 0.30 : 0.14)
+      }
+      if (isTitle) {
+        // The old About field is gone. On entry, every particle hands its
+        // light to the eye along its own staggered transport phase; at rest
+        // the original title pool is completely invisible. Reversing the
+        // loop releases those particles from the same corneal footprint.
+        if (toEyeHandoff) {
+          alpha *= 1 - smoothstep(0.18, 0.92, pT)
+        } else if (fromEyeHandoff) {
+          alpha *= inFlight ? smoothstep(0.08, 0.78, pT) : 0
+        }
+      }
       if (intro.active) {
         if (isTitle) {
           const titleInk = smoothstep(0.08, 1, introTitleForm)

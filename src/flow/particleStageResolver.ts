@@ -11,16 +11,12 @@ export interface ParticleStageResolverInput {
   entryProgress: number
 }
 
-/** The final unresolved field stays loose enough to keep breathing. */
-const LATENT_BIND = 0.42
-const bindFor = (id: PageId) => (id === 'about' ? LATENT_BIND : 1)
-
 function anchorFor(id: PageId, viewportWidth: number, viewportHeight: number) {
-  if (id === 'about' && viewportWidth >= 880) {
-    return { x: viewportWidth * 0.32, y: viewportHeight * 0.49 }
+  if (id === 'about' && viewportWidth >= 760) {
+    return { x: viewportWidth * 0.345, y: viewportHeight * 0.46 }
   }
   if (id === 'about') {
-    return { x: viewportWidth * 0.5, y: viewportHeight * 0.35 }
+    return { x: viewportWidth * 0.5, y: viewportHeight * 0.34 }
   }
   return { x: viewportWidth * 0.5, y: viewportHeight * 0.41 }
 }
@@ -35,13 +31,6 @@ export function resolveParticleStage({
   const currentField = fields.get(pageState.currentId) ?? null
   const nextField = pageState.toId ? (fields.get(pageState.toId) ?? null) : null
 
-  // Interpolate bind across a transition so words loosen into the nebula
-  // (→ about) and the nebula tightens back into a word (about →).
-  const fromBind = bindFor(pageState.currentId)
-  const toBind = pageState.toId ? bindFor(pageState.toId) : fromBind
-  const bind = pageState.phase === 'transitioning'
-    ? fromBind + (toBind - fromBind) * pageState.progress
-    : fromBind
   const fromAnchor = anchorFor(
     pageState.currentId, viewportWidth, viewportHeight
   )
@@ -58,7 +47,10 @@ export function resolveParticleStage({
     transition: pageState.phase === 'transitioning' ? pageState.progress : 0,
     cx: fromAnchor.x + (toAnchor.x - fromAnchor.x) * anchorProgress,
     cy: fromAnchor.y + (toAnchor.y - fromAnchor.y) * anchorProgress,
-    bind,
+    // The closing destination is transport geometry, not a loose visible
+    // field. Full binding lets particles meet the eye cleanly before their
+    // individual light is transferred to the closing renderer.
+    bind: 1,
     entryProgress
   }
 }
