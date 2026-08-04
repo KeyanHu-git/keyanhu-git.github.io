@@ -99,6 +99,16 @@ if ($Once) {
   exit 0
 }
 
+$watcherMutex = [System.Threading.Mutex]::new(
+  $false,
+  "Local\KeyanHuWebsiteWatcher-$Branch"
+)
+if (-not $watcherMutex.WaitOne(0)) {
+  Write-SyncLog "Watcher for '$Branch' is already running."
+  $watcherMutex.Dispose()
+  exit 0
+}
+
 Write-SyncLog "Watcher started for $worktree (debounce ${DebounceSeconds}s)."
 $lastStatus = Get-WorktreeStatus
 $stableSince = Get-Date

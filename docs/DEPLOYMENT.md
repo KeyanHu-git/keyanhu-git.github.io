@@ -9,7 +9,7 @@
 
 The two folders are Git worktrees of the same repository. They share history and objects, but keep working files and branches isolated.
 
-`scripts/auto-sync.ps1` groups stable local saves into one checkpoint, validates `npm run build`, commits the complete site change, and pushes only its own branch. The scheduled tasks installed by `scripts/install-auto-sync.ps1` start both watchers at Windows sign-in.
+`scripts/auto-sync.ps1` groups stable local saves into one checkpoint, validates `npm run build`, commits the complete site change, and pushes only its own branch. `scripts/install-auto-sync.ps1` starts both watchers at Windows sign-in, using scheduled tasks when permitted and a current-user Startup launcher otherwise.
 
 `npm run release:promote` is the only normal route from `experiment` to `main`. It syncs the experiment checkpoint, merges it into the release worktree, validates the release build, and pushes `main`. A push to `main` triggers `.github/workflows/deploy.yml` and updates `https://keyanhu-git.github.io/`.
 
