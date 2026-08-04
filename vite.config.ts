@@ -17,6 +17,9 @@ export default defineConfig(() => ({
   },
   build: {
     target: 'esnext',
-    sourcemap: true
+    // Keep authored TSX, shaders, and component structure out of the public
+    // Pages artifact. Browser-delivered JavaScript remains inspectable by
+    // nature, but it is shipped minified without reconstructable source maps.
+    sourcemap: false
   }
 }))
