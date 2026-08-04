@@ -16,7 +16,7 @@
     "release:promote": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/promote-release.ps1"
   },
   "dependencies": {
-    "@chenglou/pretext": "*",
+    "@chenglou/pretext": "0.0.7",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
