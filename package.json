@@ -8,9 +8,7 @@
     "build": "tsc -b && vite build",
     "postbuild": "npm run verify:public",
     "verify:public": "node scripts/verify-public-artifact.mjs",
-    "build:offline-preview": "npm run build && node scripts/build-offline-preview.mjs",
     "preview": "vite preview --port 4173",
-    "butterfly:views": "node scripts/shoot-butterfly-debug.mjs",
     "sync": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/auto-sync.ps1 -Once",
     "sync:watch": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/auto-sync.ps1",
     "release:promote": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/promote-release.ps1"
@@ -21,10 +19,10 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@types/node": "25.6.2",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
-    "puppeteer-core": "^24.43.0",
     "typescript": "^5.6.3",
     "vite": "^6.0.0"
   }

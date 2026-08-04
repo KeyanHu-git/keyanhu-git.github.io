@@ -6,7 +6,20 @@ param(
 $ErrorActionPreference = 'Stop'
 $experimentPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if (-not $ReleasePath) {
-  $ReleasePath = Join-Path (Split-Path $experimentPath -Parent) 'homepage-release'
+  $listedWorktrees = @(& git -C $experimentPath worktree list --porcelain)
+  $candidatePath = ''
+  foreach ($line in $listedWorktrees) {
+    if ($line.StartsWith('worktree ')) {
+      $candidatePath = $line.Substring(9)
+    } elseif ($line -eq 'branch refs/heads/main' -and $candidatePath) {
+      $ReleasePath = $candidatePath
+      break
+    }
+  }
+
+  if (-not $ReleasePath) {
+    $ReleasePath = Join-Path (Split-Path $experimentPath -Parent) 'homepage-release'
+  }
 }
 $ReleasePath = (Resolve-Path -LiteralPath $ReleasePath).Path
 

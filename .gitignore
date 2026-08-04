@@ -8,9 +8,12 @@ dist/
 .idea/
 .superpowers/
 
+# Local-only archive. Keep the manifest in Git, never publish archived assets.
+_archive/*
+!_archive/README.md
+
 # build / preview artefacts
 .preview/
 *.tsbuildinfo
 vite.config.d.ts
 vite.config.js
-
