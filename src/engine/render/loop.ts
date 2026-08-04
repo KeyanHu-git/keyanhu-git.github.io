@@ -12,7 +12,7 @@ import type { DebugFreezeCfg } from '../debug/freeze'
 import type { Trajectory } from '../motion/trajectory'
 import type { FBO } from '../gpu/fbo'
 import { destroyFbo, makeFbo } from '../gpu/fbo'
-import { COUNT, STRIDE } from '../core/constants'
+import { STRIDE } from '../core/constants'
 import { PALETTE, pickHue } from '../pools/palette'
 import {
   assignFromRandom, assignToOptimal, commitArrival
@@ -95,8 +95,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let raf = 0
   let running = false
   const t0 = performance.now()
-
-  const data = new Float32Array(COUNT * STRIDE)
+  const data = new Float32Array(particles.length * STRIDE)
   let bindCur = 0
   let lastCurrentField: TargetField | null = null
   let lastNextField: TargetField | null = null
@@ -151,11 +150,13 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
 
   const render = () => {
     if (!running) return
+    const rafNow = performance.now()
     // Apply any window resize that landed since the last frame, in lockstep
     // with this frame's draw. Must run before any FBO is bound below.
     syncViewport?.()
-    const frameNow = performance.now()
+    const frameNow = rafNow
     const t = (frameNow - t0) / 1000
+    const compactViewport = Math.min(viewport.W, viewport.H) < 600
 
     // (a) currentField identity changed
     if (stage.currentField !== lastCurrentField) {
@@ -756,12 +757,39 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
             alpha *= 1 - titleLayer * 0.62
             drawSize *= 1 - titleLayer * 0.18
           }
+
+          if (compactViewport && cf && entryProgress > 0.5) {
+            // The mobile reading surface occupies the middle of the stage.
+            // Attenuate (rather than clip) a wing as it crosses that field;
+            // the same particles recover their full light below the papers.
+            const readDx = (p.x - viewport.W * 0.5) / (viewport.W * 0.72)
+            const readDy = (p.y - (stage.cy + viewport.H * 0.18)) / (viewport.H * 0.32)
+            const readingField = Math.exp(-(readDx * readDx + readDy * readDy) * 1.25)
+            alpha *= 1 - readingField * 0.86
+            drawSize *= 1 - readingField * 0.20
+          }
         }
       }
 
       // Debug-freeze: hide title/noise pools, ignore atmospheric depth-alpha
       // attenuation on butterfly so silhouette is unambiguous.
       let outSize = drawSize
+      if (!debugFreeze && compactViewport) {
+        // Compact screens need less additive contribution per particle:
+        // otherwise several samples land on the same physical pixel and the
+        // coloured grain collapses into a white slab. Pool identity, palette
+        // and motion are unchanged.
+        if (isTitle) {
+          alpha *= 0.68
+          outSize *= 0.88
+        } else if (isButterfly) {
+          alpha *= 0.82
+          outSize *= 0.90
+        } else if (isNoise) {
+          alpha *= 0.75
+          outSize *= 0.90
+        }
+      }
       if (debugFreeze) {
         if (!isButterfly) { alpha = 0; outSize = 0 }
         else { alpha = Math.min(0.98, (0.70 + 0.30 * energy) * patternAlphaMul * tipFalloff) }
@@ -801,9 +829,13 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // Idle: tighter fade so converged characters stay crisp.
     const inFlightFade = inFlight ? 0.06 : 0
     const introFade = intro.active ? 0.025 : 0
+    // A compact display accumulates the same additive light in far fewer
+    // pixels. Let trails clear a touch sooner so letters stay granular
+    // instead of becoming white slabs; desktop material is unchanged.
+    const compactFade = compactViewport ? 0.025 : 0
     const fadeMul = debugFreeze
       ? 0
-      : Math.max(0.40, 0.88 - inFlightFade - introFade)
+      : Math.max(0.40, 0.88 - inFlightFade - introFade - compactFade)
     gl.uniform1f(glState.uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -822,7 +854,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     gl.uniform1f(glState.uDprP, viewport.dpr)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
-    gl.drawArrays(gl.POINTS, 0, COUNT)
+    gl.drawArrays(gl.POINTS, 0, particles.length)
 
     // ===== PRESENT FBO_A → SCREEN =====
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)

@@ -8,10 +8,6 @@ import type { Particle, SourceKind } from '../core/types'
 import { COUNT, TITLE_FRAC, BUTTERFLY_FRAC } from '../core/constants'
 import { JUNCTION_N } from '../butterfly/constants'
 
-// Noise gets the remainder.
-export const TITLE_N     = Math.floor(COUNT * TITLE_FRAC)
-export const BUTTERFLY_N = Math.floor(COUNT * BUTTERFLY_FRAC)
-
 // Butterfly sub-pools, allocated in contiguous index ranges:
 //   [0,                          SPINE_N)                     — body spine
 //   [SPINE_N,                    SPINE_N+ANT_N)               — antennae
@@ -23,16 +19,20 @@ export const SPINE_N = 90
 export const ANT_N   = 40
 export { JUNCTION_N }
 
-export function allocateParticles(W: number, H: number): Particle[] {
+export function allocateParticles(W: number, H: number, count = COUNT): Particle[] {
+  // Noise gets the remainder. Pool ratios stay identical at every budget;
+  // only the amount of overdraw changes on compact screens.
+  const titleN = Math.floor(count * TITLE_FRAC)
+  const butterflyN = Math.floor(count * BUTTERFLY_FRAC)
   const particles: Particle[] = []
-  for (let i = 0; i < COUNT; i++) {
+  for (let i = 0; i < count; i++) {
     let src: SourceKind
-    if (i < TITLE_N) src = 'title'
-    else if (i < TITLE_N + BUTTERFLY_N) src = 'butterfly'
+    if (i < titleN) src = 'title'
+    else if (i < titleN + butterflyN) src = 'butterfly'
     else src = 'noise'
 
     // Within the butterfly pool, assign bKind by sub-range.
-    const bIdx = i - TITLE_N
+    const bIdx = i - titleN
     let bKind: 0 | 1 | 2 | 3 = 0
     if (src === 'butterfly') {
       if (bIdx < SPINE_N) bKind = 1
@@ -51,7 +51,7 @@ export function allocateParticles(W: number, H: number): Particle[] {
     let bWing: 0 | 1 = 0
     if (src === 'butterfly' && bKind === 0) {
       const wingIdx = bIdx - (SPINE_N + ANT_N + JUNCTION_N)
-      const wingTotal = BUTTERFLY_N - SPINE_N - ANT_N - JUNCTION_N
+      const wingTotal = butterflyN - SPINE_N - ANT_N - JUNCTION_N
       bWing = (wingIdx < wingTotal * 0.60) ? 0 : 1
     }
 

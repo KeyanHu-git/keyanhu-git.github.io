@@ -235,7 +235,9 @@ void main() {
     position += direction * flowWave * flowMotion + flowNormal * (flowPulse - 0.46) * flowMotion * 0.24;
   }
 
-  float twinkle = 0.78 + twinkleWave * 0.22;
+  // Keep stellar life without letting thousands of independent points read
+  // as display flicker. The slower, global ocular breath remains dominant.
+  float twinkle = 0.94 + twinkleWave * 0.06;
   float layerGain = iris ? u_irisGlow : lid ? 1.18 : 1.0;
   float normalReveal = lid ? 0.055 + formation * 0.945 : formation * u_interiorReveal;
   float ambientReveal = (1.0 - formation) * (layer < 1.5 ? 0.024 : layer < 2.5 ? 0.036 : 0.03);
@@ -483,10 +485,10 @@ void main() {
   float cornerShade = 1.0 - leftCornerAmount * (0.3 + lowerAmount * 0.32);
   float shimmerWave = u_shimmerSinCos.x * a_metrics.w + u_shimmerSinCos.y * a_metrics.z;
   float shimmer = particleKind > 2.4
-    ? 0.94 + shimmerWave * 0.06
+    ? 0.94 + shimmerWave * 0.03
     : particleKind > 1.1
-      ? 0.9 + shimmerWave * 0.1
-      : 0.82 + shimmerWave * 0.18;
+      ? 0.9 + shimmerWave * 0.05
+      : 0.82 + shimmerWave * 0.08;
   float limb = 1.0 - smoothstep(0.035, 0.34, zTilted);
   float rightQuarter = smoothstep(-0.52, 0.02, x3);
   float upperQuarter = smoothstep(-0.22, 0.12, yTilted);
@@ -600,7 +602,9 @@ export class EyeParticleRenderer {
       antialias: false,
       depth: false,
       stencil: true,
-      desynchronized: true,
+      // Keep presentation synchronized: this renderer is multi-pass and a
+      // low-latency direct surface can expose the clear/intermediate passes.
+      desynchronized: false,
       powerPreference: "high-performance",
       premultipliedAlpha: true,
       preserveDrawingBuffer: false,
@@ -890,7 +894,7 @@ export class EyeParticleRenderer {
     gl.uniform1f(uniforms.u_brightness, frame.brightness);
     gl.uniform1f(uniforms.u_irisGlow, frame.irisGlow);
     gl.uniform4f(uniforms.u_drift, Math.sin(frame.time * 0.00028), Math.cos(frame.time * 0.00028), Math.sin(frame.time * 0.00031), Math.cos(frame.time * 0.00031));
-    gl.uniform2f(uniforms.u_twinkle, Math.sin(frame.time * 0.0011), Math.cos(frame.time * 0.0011));
+    gl.uniform2f(uniforms.u_twinkle, Math.sin(frame.time * 0.00055), Math.cos(frame.time * 0.00055));
     const flowTime = frame.time * 0.00102 * frame.flowSpeed;
     gl.uniform2f(uniforms.u_flowSinCos, Math.sin(flowTime), Math.cos(flowTime));
     gl.uniform1f(uniforms.u_flowAmount, frame.muscleFlow);
@@ -936,7 +940,7 @@ export class EyeParticleRenderer {
     gl.uniformMatrix2fv(uniforms.u_corneaBasis, false, globe.corneaBasis);
     gl.uniform2f(uniforms.u_viewSinCos, Math.sin(viewLon), Math.cos(viewLon));
     gl.uniform2f(uniforms.u_tiltSinCos, Math.sin(tilt), Math.cos(tilt));
-    gl.uniform2f(uniforms.u_shimmerSinCos, Math.sin(frame.time * 0.0012), Math.cos(frame.time * 0.0012));
+    gl.uniform2f(uniforms.u_shimmerSinCos, Math.sin(frame.time * 0.00062), Math.cos(frame.time * 0.00062));
     gl.uniform2f(uniforms.u_eyeCenter, frame.centerX, frame.centerY);
     gl.uniform2f(uniforms.u_eyeSize, frame.eyeW, frame.eyeH);
     gl.uniform2f(uniforms.u_outer, frame.eye.outer.x, frame.eye.outer.y);
@@ -1034,7 +1038,7 @@ function mixNumber(a: number, b: number, amount: number) {
 
 class CanvasEyeFallbackRenderer {
   static create(canvas: HTMLCanvasElement) {
-    const context = canvas.getContext("2d", { alpha: true, desynchronized: true });
+    const context = canvas.getContext("2d", { alpha: true, desynchronized: false });
     if (!context) return null;
     canvas.dataset.renderer = "canvas2d-fallback";
     return new CanvasEyeFallbackRenderer(context);
@@ -1200,7 +1204,7 @@ class CanvasEyeFallbackRenderer {
         x += directionX * flowWave * flowMotion + directionY * (flowPulse - 0.46) * flowMotion * 0.24;
         y += directionY * flowWave * flowMotion - directionX * (flowPulse - 0.46) * flowMotion * 0.24;
       }
-      const twinkle = 0.78 + Math.sin(frame.time * 0.0011 + dot.phase) * 0.22;
+      const twinkle = 0.94 + Math.sin(frame.time * 0.00055 + dot.phase) * 0.06;
       const layerGain = iris ? frame.irisGlow : lid ? 1.18 : 1;
       const normalReveal = lid ? 0.055 + formation * 0.945 : formation * frame.interiorReveal;
       const ambientReveal = (1 - formation) * (dot.layer === "sclera" ? 0.024 : dot.layer === "iris" ? 0.036 : 0.03);
@@ -1308,8 +1312,8 @@ class CanvasEyeFallbackRenderer {
       const localY = mixNumber(arrivalY, globeLocalY, reflectionResolve) + radiusY * 0.064 * frame.earthLift * liftClass * (1 - surfaceSweep);
       const positionX = centerX + corneaBasis[0] * localX + corneaBasis[2] * localY;
       const positionY = centerY + corneaBasis[1] * localX + corneaBasis[3] * localY;
-      const shimmerWave = Math.sin(frame.time * 0.0012 + dot.phase);
-      const shimmer = particleKind > 2.4 ? 0.94 + shimmerWave * 0.06 : particleKind > 1.1 ? 0.9 + shimmerWave * 0.1 : 0.82 + shimmerWave * 0.18;
+      const shimmerWave = Math.sin(frame.time * 0.00062 + dot.phase);
+      const shimmer = particleKind > 2.4 ? 0.94 + shimmerWave * 0.03 : particleKind > 1.1 ? 0.9 + shimmerWave * 0.05 : 0.82 + shimmerWave * 0.08;
       const limb = 1 - smoothUnit((zTilted - 0.035) / 0.305);
       const visibility = atmosphere ? 1.18 : 0.28 + zTilted * 0.44 + limb * 0.58;
       const arrivalGain = 1 + arrivalPulse * (atmosphere ? 0.42 : nightLight ? 0.82 : coastSignal ? 0.3 : 0.08);

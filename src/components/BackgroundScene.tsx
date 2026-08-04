@@ -34,7 +34,7 @@ async function buildPageField(
     text: def.title,
     italic: def.italic,
     italicSuffix: def.italicSuffix,
-  }, viewportWidth)
+  }, viewportWidth, viewportHeight)
 }
 
 async function buildAllPageFields(

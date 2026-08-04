@@ -45,6 +45,37 @@ export interface ButterflyOut {
   scale: number
 }
 
+export interface ButterflyScreenProjection {
+  originX: number
+  originY: number
+  scaleX: number
+  scaleY: number
+}
+
+/**
+ * Desktop uses the original viewport-relative theatre. On compact screens
+ * both axes share one physical scale so a portrait viewport cannot stretch
+ * the butterfly vertically. The small reduction also leaves breathing room
+ * around the moving silhouette instead of turning it into a full-screen wipe.
+ */
+export function butterflyScreenProjection(W: number, H: number): ButterflyScreenProjection {
+  if (Math.min(W, H) < 600) {
+    const unit = Math.min(W, H) * 0.74
+    return {
+      originX: W * 0.5,
+      originY: H * (W <= H ? 0.64 : 0.5),
+      scaleX: unit,
+      scaleY: unit,
+    }
+  }
+  return { originX: W * 0.5, originY: H * 0.5, scaleX: W, scaleY: H }
+}
+
+export function butterflyPerspectiveScale(z: number, W: number, H: number): number {
+  const maxScale = Math.min(W, H) < 600 ? 1.35 : 1.7
+  return Math.max(0.45, Math.min(maxScale, 1 / (1 + z * DEPTH_K)))
+}
+
 /**
  * Butterfly target — body-local 3-D → world → perspective screen.
  *
@@ -85,7 +116,8 @@ export function butterflyTarget(
   // 2-D billboard at one depth. This kills the "conical body" artefact
   // and keeps wings reading as flat sheets identified by edge /
   // silhouette, not by thickness.
-  const s = Math.max(0.45, Math.min(1.7, 1 / (1 + ctx.bz * DEPTH_K)))
+  const s = butterflyPerspectiveScale(ctx.bz, ctx.W, ctx.H)
+  const projection = butterflyScreenProjection(ctx.W, ctx.H)
 
   // Per-particle scatter only for wings (spine should stay crisp)
   let jx = 0, jy = 0
@@ -95,7 +127,7 @@ export function butterflyTarget(
     jy = Math.cos(t * 0.7 + phase * 1.3) * SCATTER_AMP * s
   }
 
-  out.x = ctx.W * 0.5 + worldX * ctx.W * s + jx
-  out.y = ctx.H * 0.5 - worldY * ctx.H * s + jy     // flip Y: world +y = up
+  out.x = projection.originX + worldX * projection.scaleX * s + jx
+  out.y = projection.originY - worldY * projection.scaleY * s + jy
   out.scale = s
 }

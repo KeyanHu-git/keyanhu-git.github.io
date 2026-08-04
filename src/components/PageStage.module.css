@@ -199,6 +199,65 @@
   gap: 0.9rem;
 }
 
+/* ===== Compact portrait composition =====
+   This is a new stage layout, not a scaled desktop layout. The title field
+   sits in the upper third, reading surfaces occupy the quiet middle, and
+   navigation owns the safe-area edge below them. */
+@media (max-width: 767px) {
+  .anchor {
+    top: 33%;
+  }
+
+  .body {
+    top: calc(33% + min(13vw, 200px) * 0.54);
+    width: calc(100% - 2rem);
+  }
+
+  .subtitle {
+    max-width: 34ch;
+    margin-bottom: 0.78rem;
+    font-size: clamp(0.92rem, 4vw, 1.05rem);
+    line-height: 1.36;
+  }
+
+  .meta {
+    margin-bottom: 1.25rem;
+    font-size: 0.65rem;
+    line-height: 1.45;
+  }
+
+  .thread {
+    height: 1rem;
+  }
+
+  .works {
+    gap: 1.1rem;
+  }
+
+  .workTitle {
+    max-width: 100% !important;
+    margin-bottom: 0.38rem;
+    font-size: clamp(0.78rem, 3.3vw, 0.9rem) !important;
+    line-height: 1.28;
+    white-space: normal !important;
+  }
+
+  .workMeta {
+    gap: 0.25rem 0.85rem;
+  }
+
+  .links {
+    gap: 1.3rem;
+    font-size: 0.7rem;
+  }
+}
+
+@media (hover: none) {
+  .works:hover .work:not(:hover) {
+    opacity: 1;
+  }
+}
+
 /* ===== Closing scene =====
    The eye carries the meaning; type closes the loop with three quiet exits. */
 .closing {
@@ -284,5 +343,81 @@
     gap: 0.65rem;
     margin-bottom: 1.45rem;
     letter-spacing: 0.19em;
+  }
+}
+
+/* Phone landscape: publications become columns so the short axis is not
+   consumed by a desktop-style vertical stack. */
+@media (max-height: 520px) and (min-width: 640px) {
+  .anchor {
+    top: 27%;
+  }
+
+  .body {
+    top: calc(27% + 3.25rem);
+    width: calc(100% - 5rem);
+  }
+
+  .subtitle {
+    max-width: 48ch;
+    margin-bottom: 0.35rem;
+    font-size: 0.82rem;
+    line-height: 1.25;
+  }
+
+  .meta {
+    margin-bottom: 0.4rem;
+    font-size: 0.58rem;
+  }
+
+  .thread {
+    height: 0.42rem;
+  }
+
+  .bodyResearch .works {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 1.5rem;
+  }
+
+  .bodyResearch .work {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .bodyResearch .workTitle {
+    max-width: 100% !important;
+    margin-bottom: 0.25rem;
+    font-size: 0.72rem !important;
+    line-height: 1.22;
+    white-space: normal !important;
+  }
+
+  .bodyResearch .workMeta {
+    gap: 0.2rem 0.65rem;
+  }
+
+  .bodyResearch .links {
+    gap: 0.9rem;
+    font-size: 0.62rem;
+  }
+
+  .closing {
+    left: 62%;
+    top: 43%;
+    width: 33%;
+    transform: translateY(-50%);
+  }
+
+  .closingTitle {
+    gap: 0.6rem;
+    margin-bottom: 1.15rem;
+    font-size: 0.62rem;
+    letter-spacing: 0.18em;
+  }
+
+  .closingActions {
+    gap: 0.55rem 1rem;
+    font-size: 0.63rem;
   }
 }

@@ -31,9 +31,13 @@ function measureTextWidth(text: string, font: string): number | null {
 export function titleFontPxFor(
   text: string,
   viewportWidth: number,
-  italic = false
+  italic = false,
+  viewportHeight?: number,
 ): number {
-  const base = Math.min(viewportWidth * 0.13, 200)
+  const compactHeightCap = viewportHeight !== undefined && Math.min(viewportWidth, viewportHeight) < 600
+    ? viewportHeight * 0.17
+    : Number.POSITIVE_INFINITY
+  const base = Math.min(viewportWidth * 0.13, compactHeightCap, 200)
   const maxTextWidth = Math.min(viewportWidth * 0.88, 1240)
   const width = measureTextWidth(text, italic ? FONT_ITALIC(base) : FONT_MAIN(base))
   if (width == null) {
@@ -50,8 +54,13 @@ export function titleFontPxFor(
  * Rendered pixel width of the big centre word at its autofit size — the
  * reference the work-title layout sizes itself against (≈0.8 × this).
  */
-export function bigWordWidthPx(text: string, viewportWidth: number, italic = false): number {
-  const fontPx = titleFontPxFor(text, viewportWidth, italic)
+export function bigWordWidthPx(
+  text: string,
+  viewportWidth: number,
+  italic = false,
+  viewportHeight?: number,
+): number {
+  const fontPx = titleFontPxFor(text, viewportWidth, italic, viewportHeight)
   const w = measureTextWidth(text, italic ? FONT_ITALIC(fontPx) : FONT_MAIN(fontPx))
   return w ?? viewportWidth * 0.5
 }
@@ -64,10 +73,11 @@ export function workTitleWidthPx(text: string, fontPx: number): number {
 
 export async function buildTitleTextField(
   spec: TitleTextSpec,
-  viewportWidth: number
+  viewportWidth: number,
+  viewportHeight?: number,
 ): Promise<TargetField> {
   const fullText = spec.text + (spec.italicSuffix ?? '')
-  const fontPx = titleFontPxFor(fullText, viewportWidth, spec.italic)
+  const fontPx = titleFontPxFor(fullText, viewportWidth, spec.italic, viewportHeight)
   return buildTargetField({
     text: spec.text,
     font: spec.italic ? FONT_ITALIC(fontPx) : FONT_MAIN(fontPx),

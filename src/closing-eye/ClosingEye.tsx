@@ -185,6 +185,29 @@ function makeEyeGeometry(cx: number, cy: number, eyeW: number, eyeH: number): Ey
   };
 }
 
+function eyeLayoutForViewport(width: number, height: number) {
+  const portraitMobile = width < 760 && width <= height;
+  if (portraitMobile) {
+    return {
+      cx: width * 0.5,
+      cy: height * 0.34,
+      eyeW: Math.min(width * 0.84, height * 1.16),
+    };
+  }
+  if (height < 520) {
+    return {
+      cx: width * 0.30,
+      cy: height * 0.46,
+      eyeW: Math.min(width * 0.52, height * 1.05),
+    };
+  }
+  return {
+    cx: width * 0.345,
+    cy: height * 0.46,
+    eyeW: Math.min(width * 0.58, height * 1.16),
+  };
+}
+
 function upperEyePoint(eye: EyeGeometry, t: number) {
   return cubicPoint(eye.outer, eye.upperC1, eye.upperC2, eye.inner, t);
 }
@@ -438,10 +461,7 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
     function rebuild() {
       const rand = seeded(40724);
       const config = configRef.current;
-      const isMobile = width < 760;
-      const cx = width * (isMobile ? 0.5 : 0.345);
-      const cy = height * (isMobile ? 0.34 : 0.46);
-      const eyeW = Math.min(width * (isMobile ? 0.84 : 0.58), height * 1.16);
+      const { cx, cy, eyeW } = eyeLayoutForViewport(width, height);
       const eyeH = eyeW * 0.54;
       const irisR = Math.min(eyeW * 0.205, eyeH * 0.43);
       const eyeShape = makeEyeGeometry(cx, cy, eyeW, eyeH);
@@ -933,10 +953,7 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
 
     function draw(time: number, deltaMs: number) {
       const config = configRef.current;
-      const isMobile = width < 760;
-      const cx = width * (isMobile ? 0.5 : 0.345);
-      const cy = height * (isMobile ? 0.34 : 0.46);
-      const eyeW = Math.min(width * (isMobile ? 0.84 : 0.58), height * 1.16);
+      const { cx, cy, eyeW } = eyeLayoutForViewport(width, height);
       const eyeH = eyeW * 0.54;
       const irisR = Math.min(eyeW * 0.205, eyeH * 0.43);
       const autoEntranceProgress = clamp01((time - introStartedAt) / Math.max(1000, config.entranceDuration * 1000));
@@ -1033,10 +1050,10 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
       const interiorReveal = introSettled ? 1 : smootherStep((entranceProgress - 0.38) / 0.42);
       const lidScale = 1 + breathMotion * (breathEnvelope * 0.0065 + inhaleDrive * 0.0016 - exhaleDrive * 0.0014);
       const irisScale = 1 + breathMotion * (-breathEnvelope * 0.0055 + exhaleDrive * 0.0018);
-      const brightnessCycle = 1 + breathMotion * (-0.012 + breathEnvelope * 0.032 + focusPulse * 0.044 - exhaleDrive * 0.01);
+      const brightnessCycle = 1 + breathMotion * (-0.012 + breathEnvelope * 0.032 + focusPulse * 0.018 - exhaleDrive * 0.01);
       const muscleCycle = Math.max(0.62, 1 + breathMotion * (-0.16 + breathEnvelope * 0.18 + inhaleDrive * 0.12 + exhaleDrive * 0.08 + focusPulse * 0.05));
-      const irisGlowCycle = 1 + breathMotion * (breathEnvelope * 0.05 + focusPulse * 0.08 - exhaleDrive * 0.025);
-      const earthCycle = 1 + breathMotion * (-0.018 + breathEnvelope * 0.03 + focusPulse * 0.07 - exhaleDrive * 0.035);
+      const irisGlowCycle = 1 + breathMotion * (breathEnvelope * 0.05 + focusPulse * 0.035 - exhaleDrive * 0.025);
+      const earthCycle = 1 + breathMotion * (-0.018 + breathEnvelope * 0.03 + focusPulse * 0.03 - exhaleDrive * 0.035);
       const pointerEase = 1 - Math.exp(-Math.min(40, deltaMs) * 0.0018);
       pointer.x += (pointer.targetX - pointer.x) * pointerEase;
       pointer.y += (pointer.targetY - pointer.y) * pointerEase;
@@ -1114,9 +1131,7 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
     }
 
     function move(event: PointerEvent) {
-      const isMobile = width < 760;
-      const eyeCx = width * (isMobile ? 0.5 : 0.345);
-      const eyeCy = height * (isMobile ? 0.34 : 0.46);
+      const { cx: eyeCx, cy: eyeCy } = eyeLayoutForViewport(width, height);
       pointer.targetX = Math.max(-5, Math.min(5, (event.clientX - eyeCx) / width * 11));
       pointer.targetY = Math.max(-4, Math.min(4, (event.clientY - eyeCy) / height * 9));
     }

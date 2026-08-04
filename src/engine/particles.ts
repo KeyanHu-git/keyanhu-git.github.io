@@ -17,7 +17,7 @@ import { VS_PARTICLE, FS_PARTICLE, VS_QUAD, FS_FADE, FS_PRESENT } from './gpu/sh
 import { makeFbo, destroyFbo } from './gpu/fbo'
 import { compile, link } from './gpu/program'
 import type { ParticleStage, ParticleHandle } from './core/types'
-import { COUNT, STRIDE } from './core/constants'
+import { STRIDE, particleCountForViewport } from './core/constants'
 import { readDebugFreeze } from './debug/freeze'
 import { OrbitalTrajectory } from './motion/trajectory'
 import { allocateParticles } from './pools/init'
@@ -25,6 +25,11 @@ import { buildTitleIdx } from './pools/titleField'
 import { createRenderLoop, type RenderLoopGL } from './render/loop'
 
 export type { ParticleStage, ParticleHandle }
+
+function renderDprForViewport(width: number, height: number): number {
+  const compact = Math.min(width, height) < 600
+  return Math.min(window.devicePixelRatio || 1, compact ? 1.5 : 2)
+}
 
 export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   const debugFreeze = readDebugFreeze()
@@ -72,20 +77,24 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     quadBuf:     gl.createBuffer()!,
   }
 
+  const initialW = window.innerWidth
+  const initialH = window.innerHeight
+  const particleCount = particleCountForViewport(initialW, initialH)
+
   // Static fullscreen triangle for fade + present passes.
   gl.bindBuffer(gl.ARRAY_BUFFER, glState.quadBuf)
   gl.bufferData(gl.ARRAY_BUFFER,
     new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
   // Pre-size the particle buffer (loop refills with bufferData per frame).
   gl.bindBuffer(gl.ARRAY_BUFFER, glState.particleBuf)
-  gl.bufferData(gl.ARRAY_BUFFER, COUNT * STRIDE * 4, gl.DYNAMIC_DRAW)
+  gl.bufferData(gl.ARRAY_BUFFER, particleCount * STRIDE * 4, gl.DYNAMIC_DRAW)
 
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const dpr = renderDprForViewport(initialW, initialH)
   const viewport = {
-    W: window.innerWidth,
-    H: window.innerHeight,
-    pixW: Math.max(1, Math.floor(window.innerWidth * dpr)),
-    pixH: Math.max(1, Math.floor(window.innerHeight * dpr)),
+    W: initialW,
+    H: initialH,
+    pixW: Math.max(1, Math.floor(initialW * dpr)),
+    pixH: Math.max(1, Math.floor(initialH * dpr)),
     dpr,
     fboA: makeFbo(gl, 1, 1),
     fboB: makeFbo(gl, 1, 1),
@@ -118,7 +127,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     entryProgress: debugFreeze ? 1 : 0
   }
 
-  const particles = allocateParticles(viewport.W, viewport.H)
+  const particles = allocateParticles(viewport.W, viewport.H, particleCount)
   const titleIdx = buildTitleIdx(particles)
 
   const trajectory = new OrbitalTrajectory()
@@ -157,7 +166,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   const applyResize = (w: number, h: number) => {
     const prevW = Math.max(1, viewport.W)
     const prevH = Math.max(1, viewport.H)
-    const nextDpr = Math.min(window.devicePixelRatio || 1, 2)
+    const nextDpr = renderDprForViewport(w, h)
     const pixW = Math.max(1, Math.floor(w * nextDpr))
     const pixH = Math.max(1, Math.floor(h * nextDpr))
     // Nothing actually changed — skip the GPU churn entirely.

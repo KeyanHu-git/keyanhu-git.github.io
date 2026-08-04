@@ -1,4 +1,9 @@
-import { DEPTH_K, FLAP_BASE, FLAP_AMP, FW_SPAN, HW_SPAN } from '../butterfly/constants'
+import { FLAP_BASE, FLAP_AMP, FW_SPAN, HW_SPAN } from '../butterfly/constants'
+import {
+  butterflyPerspectiveScale,
+  butterflyScreenProjection,
+  type ButterflyScreenProjection,
+} from '../butterfly/target'
 
 interface BodyLike {
   x: number
@@ -35,32 +40,33 @@ export interface WingWakeSample {
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 
 function setProjectedAxis(
-  R: Float32Array, W: number, H: number, scale: number,
+  R: Float32Array, projection: ButterflyScreenProjection, scale: number,
   lx: number, ly: number, lz: number
 ): [number, number] {
-  const x = (R[0] * lx + R[1] * ly + R[2] * lz) * W * scale
-  const y = -(R[3] * lx + R[4] * ly + R[5] * lz) * H * scale
+  const x = (R[0] * lx + R[1] * ly + R[2] * lz) * projection.scaleX * scale
+  const y = -(R[3] * lx + R[4] * ly + R[5] * lz) * projection.scaleY * scale
   const len = Math.hypot(x, y)
   if (len < 1e-4) return [1, 0]
   return [x / len, y / len]
 }
 
 function projectLocal(
-  R: Float32Array, W: number, H: number, scale: number,
+  R: Float32Array, projection: ButterflyScreenProjection, scale: number,
   lx: number, ly: number, lz: number
 ): [number, number] {
   return [
-    (R[0] * lx + R[1] * ly + R[2] * lz) * W * scale,
-    -(R[3] * lx + R[4] * ly + R[5] * lz) * H * scale
+    (R[0] * lx + R[1] * ly + R[2] * lz) * projection.scaleX * scale,
+    -(R[3] * lx + R[4] * ly + R[5] * lz) * projection.scaleY * scale
   ]
 }
 
 export function createWingWakeContext(body: BodyLike, flapPhi: number, W: number, H: number): WingWakeContext {
-  const scale = clamp(1 / (1 + body.z * DEPTH_K), 0.45, 1.7)
-  const cx = W * 0.5 + body.x * W * scale
-  const cy = H * 0.5 - body.y * H * scale
-  const [wingX, wingY] = setProjectedAxis(body.R, W, H, scale, 1, 0, 0)
-  const [flapX, flapY] = setProjectedAxis(body.R, W, H, scale, 0, 1, 0)
+  const scale = butterflyPerspectiveScale(body.z, W, H)
+  const projection = butterflyScreenProjection(W, H)
+  const cx = projection.originX + body.x * projection.scaleX * scale
+  const cy = projection.originY - body.y * projection.scaleY * scale
+  const [wingX, wingY] = setProjectedAxis(body.R, projection, scale, 1, 0, 0)
+  const [flapX, flapY] = setProjectedAxis(body.R, projection, scale, 0, 1, 0)
 
   const flap = Math.sin(flapPhi)
   const flapVelocity = Math.cos(flapPhi)
@@ -68,8 +74,8 @@ export function createWingWakeContext(body: BodyLike, flapPhi: number, W: number
   const wingCenterRadius = (FW_SPAN * 0.60 + HW_SPAN * 0.45) * 0.5
   const centerX = Math.sin(flapAngle) * wingCenterRadius
   const centerY = Math.cos(flapAngle) * wingCenterRadius
-  const [leftDx, leftDy] = projectLocal(body.R, W, H, scale, -centerX, centerY, 0)
-  const [rightDx, rightDy] = projectLocal(body.R, W, H, scale, centerX, centerY, 0)
+  const [leftDx, leftDy] = projectLocal(body.R, projection, scale, -centerX, centerY, 0)
+  const [rightDx, rightDy] = projectLocal(body.R, projection, scale, centerX, centerY, 0)
 
   const velocityPulse = Math.abs(flapVelocity)
   const downstrokeBias = flapVelocity > 0 ? 1 : 0.64

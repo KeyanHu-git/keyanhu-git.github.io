@@ -45,6 +45,12 @@
 
 .item:hover { color: var(--fg); gap: 1rem; }
 .item:disabled { opacity: 0.45; cursor: default; }
+.item:focus { outline: none; }
+.item:focus-visible {
+  outline: 1px solid var(--hairline-strong);
+  outline-offset: 1px;
+  border-radius: 999px;
+}
 
 .dot {
   width: 6px;
@@ -59,7 +65,11 @@
     box-shadow var(--dur-fast) var(--ease-out);
 }
 
-.label { white-space: nowrap; }
+.label {
+  display: inline-flex;
+  gap: 0.55rem;
+  white-space: nowrap;
+}
 
 .active { color: var(--accent); }
 .active .dot {
@@ -79,11 +89,76 @@
   to   { box-shadow: 0 0 12px var(--glow-violet); }
 }
 
-@media (max-width: 767px) {
-  .toc {
-    right: 1.2rem;
+@media (max-width: 767px), (max-height: 520px) {
+  .toc:not(.tocClosing) {
+    top: auto;
+    right: auto;
+    bottom: max(0.75rem, env(safe-area-inset-bottom));
+    left: 50%;
+    width: min(calc(100% - 2rem), 28rem);
+    transform: translateX(-50%);
+    mix-blend-mode: screen;
   }
-  .label { font-size: 0.65rem; letter-spacing: var(--track-mono); }
+
+  .toc:not(.tocClosing) ul {
+    position: relative;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0;
+    width: 100%;
+  }
+
+  .toc:not(.tocClosing) ul::before {
+    content: '';
+    position: absolute;
+    top: 13px;
+    left: 22px;
+    right: 22px;
+    height: 1px;
+    background: var(--hairline);
+    pointer-events: none;
+  }
+
+  .toc:not(.tocClosing) .item {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0.65rem 0.45rem 0.3rem;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.42rem;
+  }
+
+  .toc:not(.tocClosing) .dot {
+    width: 5px;
+    height: 5px;
+    background: var(--bg);
+  }
+
+  .toc:not(.tocClosing) .active .dot {
+    background: var(--accent);
+  }
+
+  .toc:not(.tocClosing) .label {
+    display: block;
+    font-size: 0.61rem;
+    line-height: 1;
+    letter-spacing: 0.12em;
+  }
+
+  .toc:not(.tocClosing) .name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 
   .tocClosing {
     top: 1.35rem;

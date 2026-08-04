@@ -12,11 +12,18 @@ export interface ParticleStageResolverInput {
 }
 
 function anchorFor(id: PageId, viewportWidth: number, viewportHeight: number) {
-  if (id === 'about' && viewportWidth >= 760) {
+  const compact = Math.min(viewportWidth, viewportHeight) < 600
+  if (id === 'about' && !compact && viewportWidth >= 760) {
     return { x: viewportWidth * 0.345, y: viewportHeight * 0.46 }
   }
   if (id === 'about') {
     return { x: viewportWidth * 0.5, y: viewportHeight * 0.34 }
+  }
+  if (compact) {
+    return {
+      x: viewportWidth * 0.5,
+      y: viewportHeight * (viewportWidth <= viewportHeight ? 0.33 : 0.27),
+    }
   }
   return { x: viewportWidth * 0.5, y: viewportHeight * 0.41 }
 }

@@ -4,7 +4,7 @@ import FinalEyeScene, { preloadFinalEyeScene } from './components/FinalEyeScene'
 import PageStage from './components/PageStage'
 import TOC from './components/TOC'
 import { experienceController } from './flow/experienceController'
-import { installPageClick, installPageWheel } from './flow/input'
+import { installPageClick, installPageSwipe, installPageWheel } from './flow/input'
 import { pageController } from './flow/pageController'
 import { useStore } from './flow/useStore'
 import styles from './App.module.css'
@@ -13,7 +13,7 @@ import styles from './App.module.css'
  * One single page. Particle cloud is the entire visual medium; HTML on
  * top provides the small subtitle / meta / links. Navigation never
  * scrolls — it triggers a flow-matching transition of the particle
- * field. TOC entries, page clicks, and wheel events all funnel into
+ * field. TOC entries, page clicks, wheel events, and touch swipes all funnel into
  * the same page controller (see flow/input.ts).
  */
 function isButterflyDebug(): boolean {
@@ -59,8 +59,8 @@ export default function App() {
 
   useEffect(() => {
     if (debug || !entered) return
-    // Click advances a page (except over the works panel); wheel too.
-    const cleanups = [installPageClick(), installPageWheel()]
+    // Click, wheel and a deliberate vertical swipe share one controller.
+    const cleanups = [installPageClick(), installPageWheel(), installPageSwipe()]
     return () => { for (const c of cleanups) c() }
   }, [debug, entered])
 

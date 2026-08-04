@@ -20,6 +20,7 @@ export default function TOC() {
         {PAGES.map((p) => {
           const active = p.id === state.currentId
           const pending = state.toId === p.id
+          const [index, ...nameParts] = p.tocLabel.trim().split(/\s+/)
           return (
             <li key={p.id}>
               <button
@@ -28,9 +29,13 @@ export default function TOC() {
                   pageController.goTo(p.id)
                 }}
                 className={`${styles.item} ${active ? styles.active : ''} ${pending ? styles.pending : ''}`}
+                aria-label={p.tocLabel}
               >
                 <span className={styles.dot} aria-hidden="true" />
-                <span className={styles.label}>{p.tocLabel}</span>
+                <span className={styles.label} aria-hidden="true">
+                  <span className={styles.index}>{index}</span>
+                  <span className={styles.name}>{nameParts.join(' ')}</span>
+                </span>
               </button>
             </li>
           )

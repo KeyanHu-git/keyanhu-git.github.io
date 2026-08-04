@@ -30,8 +30,8 @@ const TITLE_MIN_PX = 12
 const TITLE_MAX_PX = 20
 
 /** Max width a page's work titles may occupy: 0.9 × big word, capped. */
-function pageTargetWidth(def: PageDef, vw: number): number {
-  const bw = bigWordWidthPx(def.title + (def.italicSuffix ?? ''), vw, def.italic)
+function pageTargetWidth(def: PageDef, vw: number, vh: number): number {
+  const bw = bigWordWidthPx(def.title + (def.italicSuffix ?? ''), vw, def.italic, vh)
   return Math.min(bw * 0.9, vw * 0.88)
 }
 
@@ -60,11 +60,11 @@ function maxOneLinePx(text: string, target: number): number {
  * its target width. Shorter titles then sit at the same size, so paper
  * titles match across pages.
  */
-function computeWorkTitlePx(vw: number): number {
+function computeWorkTitlePx(vw: number, vh: number): number {
   let px = TITLE_MAX_PX
   for (const page of PAGES) {
     if (!page.works?.length) continue
-    const target = pageTargetWidth(page, vw)
+    const target = pageTargetWidth(page, vw, vh)
     for (const w of page.works) {
       px = Math.min(px, maxOneLinePx(w.title, target))
     }
@@ -74,13 +74,19 @@ function computeWorkTitlePx(vw: number): number {
 
 /** Viewport width + a fonts-ready tick, both of which re-drive title sizing. */
 function useTitleMetrics() {
-  const [vw, setVw] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth))
+  const [viewport, setViewport] = useState(() => ({
+    vw: typeof window === 'undefined' ? 1440 : window.innerWidth,
+    vh: typeof window === 'undefined' ? 900 : window.innerHeight,
+  }))
   const [fontsReady, setFontsReady] = useState(false)
   useEffect(() => {
     let raf = 0
     const onResize = () => {
       cancelAnimationFrame(raf)
-      raf = requestAnimationFrame(() => setVw(window.innerWidth))
+      raf = requestAnimationFrame(() => setViewport({
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+      }))
     }
     window.addEventListener('resize', onResize)
     let alive = true
@@ -92,13 +98,16 @@ function useTitleMetrics() {
       window.removeEventListener('resize', onResize)
     }
   }, [])
-  const titlePx = useMemo(() => computeWorkTitlePx(vw), [vw, fontsReady])
-  return { vw, titlePx }
+  const titlePx = useMemo(
+    () => computeWorkTitlePx(viewport.vw, viewport.vh),
+    [viewport.vw, viewport.vh, fontsReady],
+  )
+  return { ...viewport, titlePx }
 }
 
 export default function PageStage() {
   const state = useStore(pageController.store)
-  const { vw, titlePx } = useTitleMetrics()
+  const { vw, vh, titlePx } = useTitleMetrics()
   const from = PAGES.find((p) => p.id === state.currentId)!
   const to = state.toId ? PAGES.find((p) => p.id === state.toId)! : null
 
@@ -118,19 +127,20 @@ export default function PageStage() {
 
       <div className={styles.anchor} aria-hidden="true" />
 
-      <Layer def={from} opacity={outOp} stateKey="from" vw={vw} titlePx={titlePx} />
+      <Layer def={from} opacity={outOp} stateKey="from" vw={vw} vh={vh} titlePx={titlePx} />
       {inFlight && to && (
-        <Layer def={to} opacity={inOp} stateKey="to" vw={vw} titlePx={titlePx} />
+        <Layer def={to} opacity={inOp} stateKey="to" vw={vw} vh={vh} titlePx={titlePx} />
       )}
     </div>
   )
 }
 
-function Layer({ def, opacity, stateKey, vw, titlePx }: {
+function Layer({ def, opacity, stateKey, vw, vh, titlePx }: {
   def: PageDef
   opacity: number
   stateKey: 'from' | 'to'
   vw: number
+  vh: number
   titlePx: number
 }) {
   if (def.closing) {
@@ -144,11 +154,11 @@ function Layer({ def, opacity, stateKey, vw, titlePx }: {
   }
 
   const hasWorks = !!(def.works && def.works.length)
-  const target = hasWorks ? pageTargetWidth(def, vw) : 0
+  const target = hasWorks ? pageTargetWidth(def, vw, vh) : 0
   return (
     <div
       key={def.id + ':' + stateKey}
-      className={styles.body}
+      className={`${styles.body} ${hasWorks ? styles.bodyResearch : styles.bodyPlain}`}
       style={{ opacity }}
       aria-hidden={opacity < 0.05}
     >
