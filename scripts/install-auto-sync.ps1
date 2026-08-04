@@ -49,25 +49,42 @@ function Get-EncodedWatcherCommand([string]$Path, [string]$ExpectedBranch) {
   return [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
 }
 
-function Install-StartupLauncher {
-  $startup = [Environment]::GetFolderPath('Startup')
-  $launcherPath = Join-Path $startup 'KeyanHu Website Auto Sync.cmd'
+function Install-UserRunLauncher {
   $experimentCommand = Get-EncodedWatcherCommand -Path $ExperimentPath -ExpectedBranch 'experiment'
   $releaseCommand = Get-EncodedWatcherCommand -Path $ReleasePath -ExpectedBranch 'main'
-  $lines = @(
-    '@echo off',
-    "start `"`" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand $experimentCommand",
-    "start `"`" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand $releaseCommand"
+  $processLogRoot = Join-Path $env:LOCALAPPDATA 'KeyanHuWebsiteSync'
+  New-Item -ItemType Directory -Force -Path $processLogRoot | Out-Null
+  $experimentOut = Join-Path $processLogRoot 'experiment-watcher.out.log'
+  $experimentError = Join-Path $processLogRoot 'experiment-watcher.error.log'
+  $releaseOut = Join-Path $processLogRoot 'main-watcher.out.log'
+  $releaseError = Join-Path $processLogRoot 'main-watcher.error.log'
+  $escapedExperimentOut = $experimentOut.Replace("'", "''")
+  $escapedExperimentError = $experimentError.Replace("'", "''")
+  $escapedReleaseOut = $releaseOut.Replace("'", "''")
+  $escapedReleaseError = $releaseError.Replace("'", "''")
+  $bootstrap = @"
+Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','$experimentCommand') -RedirectStandardOutput '$escapedExperimentOut' -RedirectStandardError '$escapedExperimentError'
+Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','$releaseCommand') -RedirectStandardOutput '$escapedReleaseOut' -RedirectStandardError '$escapedReleaseError'
+"@
+  $encodedBootstrap = [Convert]::ToBase64String(
+    [Text.Encoding]::Unicode.GetBytes($bootstrap)
   )
-  [IO.File]::WriteAllLines($launcherPath, $lines, [Text.Encoding]::ASCII)
+  $runCommand = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand $encodedBootstrap"
+  $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+  New-ItemProperty `
+    -Path $runKey `
+    -Name 'KeyanHuWebsiteAutoSync' `
+    -Value $runCommand `
+    -PropertyType String `
+    -Force | Out-Null
 
   Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @(
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $experimentCommand
-  )
+  ) -RedirectStandardOutput $experimentOut -RedirectStandardError $experimentError
   Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @(
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $releaseCommand
-  )
-  Write-Output "User startup launcher installed: $launcherPath"
+  ) -RedirectStandardOutput $releaseOut -RedirectStandardError $releaseError
+  Write-Output 'Current-user login launcher installed and started.'
 }
 
 try {
@@ -75,6 +92,6 @@ try {
   Register-SyncTask -Name 'KeyanHu Website - Release Sync' -Path $ReleasePath -ExpectedBranch 'main'
   Write-Output 'Automatic sync tasks are installed and running.'
 } catch {
-  Write-Warning 'Scheduled tasks are unavailable; using the current-user Startup folder.'
-  Install-StartupLauncher
+  Write-Warning 'Scheduled tasks are unavailable; using the current-user login launcher.'
+  Install-UserRunLauncher
 }
