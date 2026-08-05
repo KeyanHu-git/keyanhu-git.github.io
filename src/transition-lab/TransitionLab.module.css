@@ -1,0 +1,121 @@
+.lab {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+.console {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  bottom: 22px;
+  width: min(760px, calc(100vw - 36px));
+  padding: 13px 16px 12px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(240, 238, 233, 0.13);
+  border-radius: 4px;
+  background: rgba(3, 2, 16, 0.84);
+  box-shadow: 0 18px 80px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(18px);
+  font-family: var(--font-mono);
+  pointer-events: auto;
+}
+
+.console header,
+.readout,
+.actions,
+.markers {
+  display: flex;
+  align-items: center;
+}
+
+.console header {
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.console header div {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.console header span,
+.console output,
+.readout,
+.markers {
+  color: rgba(240, 238, 233, 0.46);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.console strong {
+  color: rgba(240, 238, 233, 0.9);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+}
+
+.readout {
+  justify-content: space-between;
+  margin-bottom: 8px;
+  text-transform: none;
+}
+
+.readout span:first-child {
+  color: var(--accent);
+}
+
+.console input[type='range'] {
+  width: 100%;
+  height: 2px;
+  margin: 6px 0;
+  accent-color: var(--accent);
+  cursor: ew-resize;
+}
+
+.markers {
+  justify-content: space-between;
+  margin: 2px 0 10px;
+  font-size: 7px;
+}
+
+.actions {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.actions button,
+.actions a {
+  min-height: 27px;
+  padding: 5px 9px;
+  border: 1px solid rgba(240, 238, 233, 0.13);
+  border-radius: 2px;
+  color: rgba(240, 238, 233, 0.64);
+  background: rgba(240, 238, 233, 0.025);
+  font: 9px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.actions button:hover,
+.actions a:hover {
+  color: var(--fg);
+  border-color: rgba(217, 119, 87, 0.42);
+}
+
+@media (max-width: 640px) {
+  .console {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    padding: 11px 12px;
+  }
+
+  .readout span:last-child,
+  .markers span:not(:first-child):not(:last-child) {
+    display: none;
+  }
+}

@@ -194,8 +194,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const inFlight = nf !== null
     const fromEyeHandoff = cf?.kind === 'handoff'
     const toEyeHandoff = nf?.kind === 'handoff'
+    const eyeToHomeRoute = !!fromEyeHandoff && inFlight && !toEyeHandoff
     const eyeEnteringOrPresent = toEyeHandoff || (fromEyeHandoff && !inFlight)
-    const eyeExiting = fromEyeHandoff && inFlight && !toEyeHandoff
+    const eyeExiting = eyeToHomeRoute
 
     if (eyeEnteringOrPresent) {
       if (butterflyDissolveStartedAt < 0) {
@@ -208,9 +209,13 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       wasExitingEye = false
     } else if (eyeExiting) {
       if (!wasExitingEye) butterflyExitFrom = butterflyDissolve
+      // Do not refill the screen with the Home butterfly while the eye's
+      // title particles are still dissolving. The middle beat stays quiet;
+      // ambient structure returns together with the gathering name.
+      const butterflyReturn = smoothstep(0.70, 0.98, stage.transition)
       butterflyDissolve = reducedMotion
         ? 0
-        : butterflyExitFrom * (1 - smoothstep(0, 1, stage.transition))
+        : butterflyExitFrom * (1 - butterflyReturn)
       wasExitingEye = true
     } else {
       butterflyDissolve = 0
@@ -311,10 +316,30 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // startDelay (in normalised progress units), so the cloud arrives
       // as a wave rather than a synchronous snap.
       let pT = 0
+      let eyeReleaseT = 0
+      let eyeGatherT = 0
       if (inFlight) {
-        const span = 1 - p.startDelay
-        pT = Math.max(0, Math.min(1, (stage.transition - p.startDelay) / span))
-        pT = easeInOutCubic(pT)
+        if (eyeToHomeRoute) {
+          // The full-screen latent field is a passage, never a composition:
+          // particles keep travelling while their light dissolves, cross the
+          // widest point almost invisibly, then gather decisively into Home.
+          const releaseStart = 0.25 + p.startDelay * 0.20
+          const cloudCrossing = 0.62 + p.startDelay * 0.10
+          const settleAt = 0.91 + p.startDelay * 0.12
+
+          if (stage.transition < cloudCrossing) {
+            eyeReleaseT = smoothstep(releaseStart, cloudCrossing, stage.transition)
+            pT = eyeReleaseT * 0.44
+          } else {
+            eyeReleaseT = 1
+            eyeGatherT = smoothstep(cloudCrossing, settleAt, stage.transition)
+            pT = 0.44 + eyeGatherT * 0.56
+          }
+        } else {
+          const span = 1 - p.startDelay
+          pT = Math.max(0, Math.min(1, (stage.transition - p.startDelay) / span))
+          pT = easeInOutCubic(pT)
+        }
       }
 
       const isTitle     = p.src === 'title'
@@ -393,8 +418,43 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         const atxTo   = foxNext + p.ltxTo
         const atyTo   = foyNext + p.ltyTo
         if (inFlight) {
-          atx = atxFrom + (atxTo - atxFrom) * pT
-          aty = atyFrom + (atyTo - atyFrom) * pT
+          if (eyeToHomeRoute) {
+            // The handoff field is an invisible corneal reservoir. It must
+            // never be exposed as the midpoint geometry. Route particles
+            // through a wide, asymmetric latent flow field before gathering
+            // them into the Home glyphs.
+            const cloudU = p.introX / Math.max(1, viewport.W)
+            const cloudV = p.introY / Math.max(1, viewport.H)
+            const cloudX = viewport.W * (
+              0.50 + (cloudU - 0.50) * 0.90 +
+              Math.sin(cloudU * 17.3 + p.hueSeed * 29.1) * 0.055
+            ) + Math.sin(t * 0.32 + p.hueSeed * 41.0) * 12
+            const cloudY = viewport.H * (
+              0.43 + (cloudV - 0.50) * 0.48 +
+              Math.sin(cloudU * 12.6 + p.introDepth * 5.2) * 0.075
+            ) + Math.cos(t * 0.27 + p.hueSeed * 37.0) * 10
+
+            if (eyeGatherT <= 0) {
+              const releaseT = eyeReleaseT
+              const dx = cloudX - atxFrom
+              const dy = cloudY - atyFrom
+              const invLength = 1 / Math.max(1, Math.hypot(dx, dy))
+              const curl = Math.sin(releaseT * Math.PI) * (p.hueSeed - 0.5) * 92
+              atx = atxFrom + dx * releaseT - dy * invLength * curl
+              aty = atyFrom + dy * releaseT + dx * invLength * curl
+            } else {
+              const gatherT = eyeGatherT
+              const dx = atxTo - cloudX
+              const dy = atyTo - cloudY
+              const invLength = 1 / Math.max(1, Math.hypot(dx, dy))
+              const curl = Math.sin(gatherT * Math.PI) * (p.hueSeed - 0.5) * 58
+              atx = cloudX + dx * gatherT - dy * invLength * curl
+              aty = cloudY + dy * gatherT + dx * invLength * curl
+            }
+          } else {
+            atx = atxFrom + (atxTo - atxFrom) * pT
+            aty = atyFrom + (atyTo - atyFrom) * pT
+          }
         } else {
           atx = atxFrom
           aty = atyFrom
@@ -524,7 +584,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       })
 
       if (!intro.active && inFlight && isTitle && hasAbsTarget) {
-        const follow = 0.012 + smoothstep(0.35, 1, pT) * 0.046
+        const follow = eyeToHomeRoute
+          ? 0.028 + smoothstep(0.32, 1, pT) * 0.038
+          : 0.012 + smoothstep(0.35, 1, pT) * 0.046
         p.x += (atx - p.x) * follow
         p.y += (aty - p.y) * follow
         const damp = 1 - follow * 0.42
@@ -728,7 +790,20 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         if (toEyeHandoff) {
           alpha *= 1 - smoothstep(0.18, 0.92, pT)
         } else if (fromEyeHandoff) {
-          alpha *= inFlight ? smoothstep(0.08, 0.78, pT) : 0
+          // Keep the reservoir latent until particles have actually escaped
+          // the corneal footprint. Brightening them at the start of the
+          // reverse route produced a dense oval cloud behind the dissolving
+          // pupil; the title now gains light only as its letter geometry
+          // becomes legible.
+          // A brief, faint wake is allowed while the reservoir breaks apart,
+          // but the widest cloud fades away instead of becoming a held image.
+          // Light returns only after particles have begun gathering as text.
+          const disperseInk = smoothstep(0.18, 0.50, eyeReleaseT) *
+            (1 - smoothstep(0.50, 0.96, eyeReleaseT)) * 0.13
+          const gatherInk = smoothstep(0.16, 0.92, eyeGatherT)
+          const homeRelease = Math.max(disperseInk, gatherInk)
+          alpha *= inFlight ? homeRelease : 0
+          drawSize *= 0.54 + homeRelease * 0.46
         }
       }
       if (intro.active) {

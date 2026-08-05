@@ -8,16 +8,17 @@ export function preloadFinalEyeScene() {
   void loadClosingEye()
 }
 
-export default function FinalEyeScene({ present, exitProgress }: {
+export default function FinalEyeScene({ present, exitProgress, startSettled = false }: {
   present: boolean
   exitProgress: number
+  startSettled?: boolean
 }) {
   if (!present) return null
 
   return (
     <div className={styles.layer}>
       <Suspense fallback={null}>
-        <StableClosingEye exitProgress={exitProgress} />
+        <StableClosingEye exitProgress={exitProgress} startSettled={startSettled} />
       </Suspense>
     </div>
   )

@@ -5,7 +5,7 @@ import PageStage from './components/PageStage'
 import TOC from './components/TOC'
 import { experienceController } from './flow/experienceController'
 import { installPageClick, installPageSwipe, installPageWheel } from './flow/input'
-import { pageController } from './flow/pageController'
+import { loopEyeExitProgress, pageController } from './flow/pageController'
 import { useStore } from './flow/useStore'
 import styles from './App.module.css'
 
@@ -35,7 +35,7 @@ export default function App() {
   const entered = debug || experience.phase === 'entered'
   const closingPresent = page.currentId === 'about' || page.toId === 'about'
   const closingExitProgress = page.currentId === 'about' && page.toId
-    ? page.progress
+    ? loopEyeExitProgress(page.progress)
     : 0
 
   useEffect(() => {

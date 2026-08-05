@@ -93,5 +93,7 @@ export interface ParticleHandle {
   setStage(s: Partial<ParticleStage>): void
   /** Suspend / resume the RAF loop (e.g. when the tab is hidden). */
   setActive(active: boolean): void
+  /** Clear accumulated feedback trails without rebuilding particle state. */
+  resetHistory(): void
   dispose(): void
 }

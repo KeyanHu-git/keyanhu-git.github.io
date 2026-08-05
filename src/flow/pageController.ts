@@ -32,7 +32,27 @@ export interface PageState {
 }
 
 const TRANSITION_MS_BASE = 1320
+export const LOOP_TRANSITION_MS = 3000
 const COMMIT_HOLD_MS = 720
+
+/** Authored 04 -> 01 eye timing. The blink completes at roughly its original
+ * pace, then the remaining eye material dissolves completely while the title
+ * particles travel outward; the quiet handoff contains no held eye remnant. */
+export function loopEyeExitProgress(routeProgress: number): number {
+  const progress = Math.max(0, Math.min(1, routeProgress))
+  if (progress < 0.34) {
+    return progress / 0.34 * 0.50
+  }
+  if (progress < 0.64) {
+    return 0.50 + smoothstep01((progress - 0.34) / 0.30) * 0.50
+  }
+  return 1
+}
+
+function smoothstep01(value: number): number {
+  const x = Math.max(0, Math.min(1, value))
+  return x * x * (3 - 2 * x)
+}
 
 const store = tinyStore<PageState>({
   currentId: PAGES[0].id,
@@ -49,15 +69,26 @@ let phaseT0 = 0
 // this, two quick TOC clicks looked like "the page didn't change".
 let queuedId: PageId | null = null
 let queuedSpeed = 1
+let labMode = false
 
 function commit(next: Partial<PageState>) {
   store.setState({ ...store.getState(), ...next })
 }
 
 function tick() {
+  if (labMode) {
+    raf = requestAnimationFrame(tick)
+    return
+  }
   const s = store.getState()
   if (s.phase === 'transitioning') {
-    const dur = TRANSITION_MS_BASE / Math.max(1, s.speedMultiplier)
+    const isLoopTransition = s.currentId === 'about' && s.toId === 'home'
+    const routeDuration = isLoopTransition
+      ? LOOP_TRANSITION_MS
+      : TRANSITION_MS_BASE
+    // The closing blink is authored motion: a fast wheel or swipe must not
+    // compress it back into the abrupt transition this route is avoiding.
+    const dur = routeDuration / (isLoopTransition ? 1 : Math.max(1, s.speedMultiplier))
     const elapsed = performance.now() - phaseT0
     const progress = Math.min(1, elapsed / dur)
     if (elapsed >= dur + COMMIT_HOLD_MS) {
@@ -95,6 +126,33 @@ export const pageController = {
   store,
   getState: store.getState,
   subscribe: store.subscribe,
+
+  /** DEV-only manual transport used by the 04 -> 01 transition studio. */
+  setLabTransition(progress: number) {
+    if (!import.meta.env.DEV) return
+    labMode = true
+    queuedId = null
+    commit({
+      currentId: 'about',
+      toId: 'home',
+      phase: 'transitioning',
+      progress: Math.max(0, Math.min(1, progress)),
+      speedMultiplier: 1,
+    })
+  },
+
+  releaseLab() {
+    if (!import.meta.env.DEV) return
+    labMode = false
+    queuedId = null
+    commit({
+      currentId: 'home',
+      toId: null,
+      phase: 'idle',
+      progress: 0,
+      speedMultiplier: 1,
+    })
+  },
 
   goTo(id: PageId, opts: { speed?: number } = {}): boolean {
     const s = store.getState()

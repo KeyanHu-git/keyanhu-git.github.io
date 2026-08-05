@@ -62,9 +62,16 @@ export type EyeRenderFrame = {
   eye: RenderEyeGeometry;
   time: number;
   entranceProgress: number;
+  exitProgress: number;
   introSettled: boolean;
   interiorReveal: number;
   earthReveal: number;
+  /** Solid optical veil that keeps the iris centre reading as a pupil. */
+  pupilOpacity: number;
+  /** Where the pupil's radial edge begins to feather, in normalised radius. */
+  pupilSoftStart: number;
+  /** A slight expansion lets the pupil become background instead of shrinking. */
+  pupilScale: number;
   blinkClosure: number;
   lidScale: number;
   irisScale: number;
@@ -734,10 +741,10 @@ export class EyeParticleRenderer {
     gl.stencilMask(0xff);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
 
-    // Before the aperture exists, the future iris/sclera particles remain in
-    // the same latent field as the muscle particles. This inexpensive extra
-    // instanced pass disappears once the ocular surface has resolved.
-    if (frame.entranceProgress < 0.82) {
+    // Before the aperture exists on entrance, future iris/sclera particles
+    // share the latent muscle field. Do not replay this pass on exit: outside
+    // the closing stencil it reads as an unexplained oval ghost.
+    if (frame.entranceProgress < 0.82 && frame.exitProgress <= 0.001) {
       gl.disable(gl.STENCIL_TEST);
       gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       this.prepareParticleProgram(frame, 1);
@@ -759,9 +766,20 @@ export class EyeParticleRenderer {
 
     const pupilX = frame.centerX + frame.pointerX * (1 - frame.blinkClosure * 0.78);
     const pupilY = frame.centerY + frame.pointerY * (1 - frame.blinkClosure * 0.78) - frame.irisR * 0.075 * frame.blinkClosure;
-    const pupilRadius = frame.irisR * 0.31 * frame.irisScale * 1.35;
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    this.drawRadial(frame, pupilX, pupilY, pupilRadius, pupilRadius, [0, 0, 8 / 255], 1, 0.72);
+    const pupilRadius = frame.irisR * 0.31 * frame.irisScale * 1.35 * frame.pupilScale;
+    if (frame.pupilOpacity > 0.001) {
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      this.drawRadial(
+        frame,
+        pupilX,
+        pupilY,
+        pupilRadius,
+        pupilRadius,
+        [0, 0, 8 / 255],
+        frame.pupilOpacity,
+        frame.pupilSoftStart,
+      );
+    }
 
     if (frame.earth > 0.01 && frame.earthReveal > 0.001) {
       gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -1103,7 +1121,9 @@ class CanvasEyeFallbackRenderer {
     context.lineCap = "round";
     context.globalCompositeOperation = "lighter";
 
-    if (frame.entranceProgress < 0.82) this.drawParticles(context, this.interior, frame, true);
+    if (frame.entranceProgress < 0.82 && frame.exitProgress <= 0.001) {
+      this.drawParticles(context, this.interior, frame, true);
+    }
 
     context.save();
     this.traceEye(context, frame.eye);
@@ -1112,17 +1132,19 @@ class CanvasEyeFallbackRenderer {
 
     const pupilX = frame.centerX + frame.pointerX * (1 - frame.blinkClosure * 0.78);
     const pupilY = frame.centerY + frame.pointerY * (1 - frame.blinkClosure * 0.78) - frame.irisR * 0.075 * frame.blinkClosure;
-    const pupilRadius = frame.irisR * 0.31 * frame.irisScale;
+    const pupilRadius = frame.irisR * 0.31 * frame.irisScale * frame.pupilScale;
     const pupil = context.createRadialGradient(pupilX, pupilY, 0, pupilX, pupilY, pupilRadius * 1.35);
-    pupil.addColorStop(0, "rgba(0,0,8,1)");
-    pupil.addColorStop(0.72, "rgba(1,1,15,0.98)");
+    pupil.addColorStop(0, `rgba(0,0,8,${frame.pupilOpacity})`);
+    pupil.addColorStop(frame.pupilSoftStart, `rgba(1,1,15,${frame.pupilOpacity * 0.98})`);
     pupil.addColorStop(1, "rgba(5,5,20,0)");
     context.globalCompositeOperation = "source-over";
     context.globalAlpha = 1;
     context.fillStyle = pupil;
     context.beginPath();
-    context.arc(pupilX, pupilY, pupilRadius * 1.35, 0, Math.PI * 2);
-    context.fill();
+    if (frame.pupilOpacity > 0.001) {
+      context.arc(pupilX, pupilY, pupilRadius * 1.35, 0, Math.PI * 2);
+      context.fill();
+    }
 
     if (frame.earth > 0.01 && frame.earthReveal > 0.001) this.drawGlobe(context, frame);
     context.restore();

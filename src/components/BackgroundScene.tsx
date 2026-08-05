@@ -65,12 +65,15 @@ export default function BackgroundScene({
   entered = false,
   researchAnchorYRatio,
   researchTitleScale = 1,
+  historyResetToken,
 }: {
   entered?: boolean
   /** Optically lifts the two research-direction title fields. */
   researchAnchorYRatio?: number
   /** Scales research title targets without touching ambient particles. */
   researchTitleScale?: number
+  /** DEV studio hook: clear feedback trails when a timeline moves backward. */
+  historyResetToken?: number
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const handleRef = useRef<ParticleHandle | null>(null)
@@ -209,6 +212,11 @@ export default function BackgroundScene({
     researchAnchorYRatioRef.current = researchAnchorYRatio
     refreshStageRef.current?.()
   }, [researchAnchorYRatio])
+
+  useEffect(() => {
+    if (historyResetToken === undefined) return
+    handleRef.current?.resetHistory()
+  }, [historyResetToken])
 
   // 2. tab hidden → suspend the engine RAF
   useEffect(() => {

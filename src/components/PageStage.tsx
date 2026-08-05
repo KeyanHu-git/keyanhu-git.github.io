@@ -1,4 +1,4 @@
-import { pageController } from '../flow/pageController'
+import { loopEyeExitProgress, pageController } from '../flow/pageController'
 import { useStore } from '../flow/useStore'
 import { PAGES, type PageDef } from '../content/pages'
 import ResearchPage from './ResearchPage'
@@ -19,8 +19,18 @@ export default function PageStage() {
     ? PAGES.find((page) => page.id === state.toId)!
     : null
   const inFlight = state.phase === 'transitioning' && !!to
-  const outOpacity = inFlight ? Math.max(0, 1 - state.progress * 2) : 1
-  const inOpacity = inFlight ? Math.max(0, state.progress * 2 - 1) : 0
+  const isLoopTransition = inFlight && state.currentId === 'about' && state.toId === 'home'
+  const smoothstep = (edge0: number, edge1: number, value: number) => {
+    const x = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)))
+    return x * x * (3 - 2 * x)
+  }
+  const eyeExitProgress = isLoopTransition ? loopEyeExitProgress(state.progress) : state.progress
+  const outOpacity = isLoopTransition
+    ? 1 - smoothstep(0.04, 0.42, eyeExitProgress)
+    : inFlight ? Math.max(0, 1 - state.progress * 2) : 1
+  const inOpacity = isLoopTransition
+    ? smoothstep(0.74, 0.92, state.progress)
+    : inFlight ? Math.max(0, state.progress * 2 - 1) : 0
 
   return (
     <div className={styles.stage}>

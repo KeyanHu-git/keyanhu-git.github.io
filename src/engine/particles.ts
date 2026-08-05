@@ -47,7 +47,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   if (!gl) {
     canvas.style.background =
       'radial-gradient(ellipse at 50% 35%, #0c0c22 0%, #060616 55%, #030210 100%)'
-    return { setStage() {}, setActive() {}, dispose() {} }
+    return { setStage() {}, setActive() {}, resetHistory() {}, dispose() {} }
   }
 
   const progParticle = link(gl,
@@ -111,14 +111,18 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   viewport.fboA = makeFbo(gl, viewport.pixW, viewport.pixH)
   viewport.fboB = makeFbo(gl, viewport.pixW, viewport.pixH)
 
-  // Initial FBO clear — debug-freeze wants solid black, else dark bg.
-  for (const f of [viewport.fboA, viewport.fboB]) {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo)
-    if (debugFreeze) gl.clearColor(0, 0, 0, 1)
-    else gl.clearColor(5 / 255, 6 / 255, 18 / 255, 1)
-    gl.clear(gl.COLOR_BUFFER_BIT)
+  const resetHistory = () => {
+    // The feedback loop ping-pongs between both textures. Clearing only one
+    // lets the previous title return on the next frame, so reset them together.
+    for (const f of [viewport.fboA, viewport.fboB]) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo)
+      if (debugFreeze) gl.clearColor(0, 0, 0, 1)
+      else gl.clearColor(5 / 255, 6 / 255, 18 / 255, 1)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  resetHistory()
 
   const stage: ParticleStage = {
     cx: viewport.W / 2,
@@ -264,6 +268,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       if (active && !loop.isRunning()) loop.start()
       else if (!active && loop.isRunning()) loop.stop()
     },
+    resetHistory,
     dispose() {
       loop.stop()
       ro.disconnect()

@@ -36,6 +36,16 @@ async function renderEntry() {
     return
   }
 
+  if (import.meta.env.DEV && window.location.pathname === '/transition-lab') {
+    const { default: TransitionLab } = await import('./transition-lab/TransitionLab')
+    root.render(
+      <StrictMode>
+        <TransitionLab />
+      </StrictMode>,
+    )
+    return
+  }
+
   root.render(
     <StrictMode>
       <App />

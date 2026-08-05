@@ -335,9 +335,10 @@ function getEarthGeography() {
 
 type ClosingEyeProps = {
   exitProgress?: number;
+  startSettled?: boolean;
 };
 
-export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
+export default function ClosingEye({ exitProgress = 0, startSettled = false }: ClosingEyeProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererLabelRef = useRef<HTMLSpanElement>(null);
   const performanceRef = useRef<HTMLSpanElement>(null);
@@ -415,9 +416,13 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
       eye: animatedEyeShape,
       time: 0,
       entranceProgress: 0,
+      exitProgress: 0,
       introSettled: false,
       interiorReveal: 0,
       earthReveal: 0,
+      pupilOpacity: 1,
+      pupilSoftStart: 0.72,
+      pupilScale: 1,
       blinkClosure: 0,
       lidScale: 1,
       irisScale: 1,
@@ -966,14 +971,17 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
       const eyeH = eyeW * 0.54;
       const irisR = Math.min(eyeW * 0.205, eyeH * 0.43);
       const autoEntranceProgress = clamp01((time - introStartedAt) / Math.max(1000, config.entranceDuration * 1000));
-      const formationProgress = reducedMotion
+      const formationProgress = startSettled
+        ? 1
+        : reducedMotion
         ? 1
         : entranceModeRef.current === "scrub"
           ? entranceScrubRef.current
           : autoEntranceProgress;
+      const rawExitProgress = exitProgressRef.current;
       const exitAmount = reducedMotion
-        ? (exitProgressRef.current > 0 ? 1 : 0)
-        : smootherStep(exitProgressRef.current);
+        ? (rawExitProgress > 0 ? 1 : 0)
+        : smootherStep(rawExitProgress);
       const entranceProgress = formationProgress * (1 - exitAmount);
       if (entranceProgress < 0.72) {
         livingCycleStartedAt = Number.NaN;
@@ -1052,7 +1060,23 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
         : Math.sin(microBlinkPhase * Math.PI) * 0.16;
       const liveClosure = blinkPulse(time, blinkStartedAt, config.blinkDuration);
       const breathClosure = exhaleDrive * breathMotion * 0.018;
-      const blinkClosure = Math.max(entranceClosure, entranceMicroBlink, liveClosure, breathClosure, config.blinkPose);
+      // 04 -> 01 is a deliberate blink, not the entrance animation played
+      // backwards. Closing early hides the optical surface before the title
+      // particles cross its footprint and avoids clipping the pupil into a
+      // conspicuous black bar.
+      const exitBlinkClosure = reducedMotion
+        ? (rawExitProgress > 0 ? 1 : 0)
+        : smootherStep((rawExitProgress - 0.035) / 0.425);
+      const blinkClosure = Math.max(entranceClosure, entranceMicroBlink, liveClosure, breathClosure, exitBlinkClosure, config.blinkPose);
+      // The pupil is an optical veil, not a particle object. During the blink
+      // it broadens and feathers into the site's black field before the main
+      // title is released, so no solid disc or clipped capsule survives.
+      const pupilRelease = reducedMotion
+        ? (rawExitProgress > 0 ? 1 : 0)
+        : smootherStep((rawExitProgress - 0.02) / 0.22);
+      const pupilOpacity = reducedMotion
+        ? (rawExitProgress > 0 ? 0 : 1)
+        : 1 - smootherStep((rawExitProgress - 0.03) / 0.22);
       writeBlinkGeometry(baseEyeShape, blinkClosure, animatedEyeShape);
       applyOcularBreathGeometry(animatedEyeShape, eyeW, eyeH, breathEnvelope, inhaleDrive, exhaleDrive, focusPulse, breathMotion, blinkClosure);
       const introSettled = entranceProgress >= 0.999;
@@ -1076,9 +1100,13 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
       renderFrame.irisR = irisR;
       renderFrame.time = time;
       renderFrame.entranceProgress = entranceProgress;
+      renderFrame.exitProgress = rawExitProgress;
       renderFrame.introSettled = introSettled;
       renderFrame.interiorReveal = interiorReveal;
       renderFrame.earthReveal = earthReveal;
+      renderFrame.pupilOpacity = pupilOpacity;
+      renderFrame.pupilSoftStart = lerp(0.72, 0.18, pupilRelease);
+      renderFrame.pupilScale = 1 + pupilRelease * 0.12;
       renderFrame.blinkClosure = blinkClosure;
       renderFrame.lidScale = lidScale;
       renderFrame.irisScale = irisScale;
