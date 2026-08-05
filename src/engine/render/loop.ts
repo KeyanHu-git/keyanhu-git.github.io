@@ -12,7 +12,7 @@ import type { DebugFreezeCfg } from '../debug/freeze'
 import type { Trajectory } from '../motion/trajectory'
 import type { FBO } from '../gpu/fbo'
 import { destroyFbo, makeFbo } from '../gpu/fbo'
-import { STRIDE } from '../core/constants'
+import { particleVisualScaleForViewport, STRIDE, titleParticleScaleForViewport } from '../core/constants'
 import { PALETTE, pickHue } from '../pools/palette'
 import {
   assignFromRandom, assignToOptimal, commitArrival
@@ -157,6 +157,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const frameNow = rafNow
     const t = (frameNow - t0) / 1000
     const compactViewport = Math.min(viewport.W, viewport.H) < 600
+    const particleVisualScale = particleVisualScaleForViewport(viewport.W, viewport.H)
+    const titleParticleScale = titleParticleScaleForViewport(viewport.W, viewport.H)
 
     // (a) currentField identity changed
     if (stage.currentField !== lastCurrentField) {
@@ -773,21 +775,18 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
 
       // Debug-freeze: hide title/noise pools, ignore atmospheric depth-alpha
       // attenuation on butterfly so silhouette is unambiguous.
-      let outSize = drawSize
+      let outSize = drawSize * (isTitle ? titleParticleScale : particleVisualScale)
       if (!debugFreeze && compactViewport) {
         // Compact screens need less additive contribution per particle:
         // otherwise several samples land on the same physical pixel and the
         // coloured grain collapses into a white slab. Pool identity, palette
         // and motion are unchanged.
         if (isTitle) {
-          alpha *= 0.68
-          outSize *= 0.88
+          alpha *= 0.58
         } else if (isButterfly) {
           alpha *= 0.82
-          outSize *= 0.90
         } else if (isNoise) {
           alpha *= 0.75
-          outSize *= 0.90
         }
       }
       if (debugFreeze) {
@@ -832,7 +831,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // A compact display accumulates the same additive light in far fewer
     // pixels. Let trails clear a touch sooner so letters stay granular
     // instead of becoming white slabs; desktop material is unchanged.
-    const compactFade = compactViewport ? 0.025 : 0
+    const compactFade = compactViewport ? 0.04 : 0
     const fadeMul = debugFreeze
       ? 0
       : Math.max(0.40, 0.88 - inFlightFade - introFade - compactFade)

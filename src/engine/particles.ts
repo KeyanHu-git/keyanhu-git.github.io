@@ -28,7 +28,10 @@ export type { ParticleStage, ParticleHandle }
 
 function renderDprForViewport(width: number, height: number): number {
   const compact = Math.min(width, height) < 600
-  return Math.min(window.devicePixelRatio || 1, compact ? 1.5 : 2)
+  const deviceDpr = window.devicePixelRatio || 1
+  // A DPR-1 compact canvas turns sub-pixel particles into a visible lattice.
+  // Compact surfaces are cheap enough to supersample even on a DPR-1 display.
+  return compact ? 1.5 : Math.min(deviceDpr, 2)
 }
 
 export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {

@@ -168,7 +168,12 @@ function Layer({ def, opacity, stateKey, vw, vh, titlePx }: {
       />
 
       {hasWorks ? (
-        <div className={styles.surface} data-no-advance>
+        <div
+          className={styles.surface}
+          data-no-advance
+          data-native-scroll
+          data-page-id={def.id}
+        >
           <span className={styles.thread} aria-hidden="true" />
           <ul className={styles.works}>
             {def.works!.map((w, i) => {

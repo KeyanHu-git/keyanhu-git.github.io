@@ -78,6 +78,7 @@ export async function buildTitleTextField(
 ): Promise<TargetField> {
   const fullText = spec.text + (spec.italicSuffix ?? '')
   const fontPx = titleFontPxFor(fullText, viewportWidth, spec.italic, viewportHeight)
+  const compact = viewportHeight !== undefined && Math.min(viewportWidth, viewportHeight) < 600
   return buildTargetField({
     text: spec.text,
     font: spec.italic ? FONT_ITALIC(fontPx) : FONT_MAIN(fontPx),
@@ -86,7 +87,10 @@ export async function buildTitleTextField(
       : undefined,
     maxWidth: Math.min(viewportWidth * 0.92, 1400),
     lineHeight: fontPx * 0.95,
-    density: 0.6,
-    maxPoints: 2400,
+    // Small type needs a finer target lattice, not a scaled-down copy of
+    // the desktop raster. The denser mobile field separates particles along
+    // the glyph contour and removes the soft, blocky edge seen at 360 px.
+    density: compact ? 0.95 : 0.6,
+    maxPoints: compact ? 3200 : 2400,
   })
 }

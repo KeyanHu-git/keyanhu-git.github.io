@@ -83,10 +83,33 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
   /* The papers panel is the one place that should NOT advance on click
      (it carries data-no-advance). Re-enable pointer events here so reading
      / hovering a paper never skips the page; the TOC (z 4) still wins. */
   pointer-events: auto;
+}
+
+.surface::-webkit-scrollbar {
+  display: none;
+}
+
+/* The reading region only becomes scrollable when its real content exceeds
+   the available stage. With one or two papers this is visually identical to
+   the original composition; a longer bibliography uses native scrolling. */
+.bodyResearch {
+  display: flex;
+  max-height: calc(58svh - min(13vw, 200px) * 0.46 - 2.5rem);
+  flex-direction: column;
+}
+
+.bodyResearch .subtitle {
+  flex: 0 0 auto;
 }
 
 .thread {
@@ -213,6 +236,13 @@
     width: calc(100% - 2rem);
   }
 
+  .bodyResearch {
+    max-height: calc(
+      67svh - min(13vw, 200px) * 0.54
+      - max(5.5rem, env(safe-area-inset-bottom) + 4rem)
+    );
+  }
+
   .subtitle {
     max-width: 34ch;
     margin-bottom: 0.78rem;
@@ -249,6 +279,15 @@
   .links {
     gap: 1.3rem;
     font-size: 0.7rem;
+  }
+
+  .links a {
+    min-width: 44px;
+    min-height: 44px;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    padding: 0.25rem 0;
   }
 }
 
@@ -355,7 +394,18 @@
 
   .body {
     top: calc(27% + 3.25rem);
-    width: calc(100% - 5rem);
+    box-sizing: border-box;
+    width: 100%;
+    padding-inline:
+      max(2.5rem, env(safe-area-inset-left))
+      max(2.5rem, env(safe-area-inset-right));
+  }
+
+  .bodyResearch {
+    max-height: calc(
+      73svh - 3.25rem
+      - max(3.75rem, env(safe-area-inset-bottom) + 3rem)
+    );
   }
 
   .subtitle {
@@ -375,20 +425,26 @@
   }
 
   .bodyResearch .works {
-    flex-direction: row;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: flex-start;
-    gap: 1.5rem;
+    gap: 0.9rem 1.5rem;
   }
 
   .bodyResearch .work {
-    flex: 1 1 0;
     min-width: 0;
+  }
+
+  .bodyResearch .work:only-child {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: min(58%, 32rem);
   }
 
   .bodyResearch .workTitle {
     max-width: 100% !important;
     margin-bottom: 0.25rem;
-    font-size: 0.72rem !important;
+    font-size: 0.76rem !important;
     line-height: 1.22;
     white-space: normal !important;
   }
@@ -398,12 +454,22 @@
   }
 
   .bodyResearch .links {
-    gap: 0.9rem;
-    font-size: 0.62rem;
+    gap: 0.55rem;
+    font-size: 0.66rem;
+  }
+
+  .bodyResearch .links a {
+    min-width: 44px;
+    min-height: 44px;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    padding: 0.25rem 0;
   }
 
   .closing {
-    left: 62%;
+    right: max(4%, env(safe-area-inset-right));
+    left: auto;
     top: 43%;
     width: 33%;
     transform: translateY(-50%);
@@ -419,5 +485,13 @@
   .closingActions {
     gap: 0.55rem 1rem;
     font-size: 0.63rem;
+  }
+
+  .closingActions a,
+  .closingActions button {
+    min-height: 44px;
+    box-sizing: border-box;
+    align-items: center;
+    padding-block: 0.35rem;
   }
 }

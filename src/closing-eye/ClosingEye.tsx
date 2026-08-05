@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { EyeParticleRenderer, type EyeRenderFrame } from "./EyeParticleRenderer";
 import { EARTH_COAST_COORDINATES, EARTH_GEOGRAPHY_MAX_DETAIL, EARTH_LAND_COORDINATES, EARTH_LIGHT_COORDINATES } from "./earthGeographyData";
 import { FINAL_EYE_ENTRANCE_SECONDS } from "../flow/finalSceneTiming";
+import { particleVisualScaleForViewport } from "../engine/core/constants";
 import "./ClosingEye.css";
 
 type Dot = {
@@ -434,6 +435,7 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
       earthScale: 1.05,
       earthLift: 1,
       earthGrain: 1,
+      particleScale: 1,
     };
     let lidPoints: Dot[] = [];
     let interiorPoints: Dot[] = [];
@@ -467,7 +469,9 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
       const eyeShape = makeEyeGeometry(cx, cy, eyeW, eyeH);
       baseEyeShape = eyeShape;
       const closedEyeShape = makeBlinkGeometry(eyeShape, 1);
-      const countScale = Math.max(0.58, config.detail);
+      const particleScale = particleVisualScaleForViewport(width, height);
+      const densityScale = Math.max(0.72, Math.pow(particleScale, 1.35));
+      const countScale = Math.max(0.42, config.detail * densityScale);
       const next: Dot[] = [];
 
       const lidCount = Math.round(3700 * countScale);
@@ -938,13 +942,18 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
           kindGain: dot.kind === "light" ? 2.62 : dot.kind === "coast" ? 1.42 : dot.kind === "scan" ? 1.28 : dot.kind === "land" ? 0.48 : dot.kind === "ocean" ? 0.16 : dot.kind === "atmosphere" ? -0.82 : 0.24,
         }));
       renderer.upload(interiorPoints, lidPoints, globePoints);
+      canvas.dataset.particleScale = particleScale.toFixed(3);
+      canvas.dataset.particleCount = String(interiorPoints.length + lidPoints.length + globePoints.length);
     }
 
     function resize() {
       const rect = canvas.getBoundingClientRect();
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       width = rect.width;
       height = rect.height;
+      const compact = Math.min(width, height) < 720;
+      const deviceDpr = window.devicePixelRatio || 1;
+      dpr = compact ? 1.5 : Math.min(deviceDpr, 1.5);
+      canvas.dataset.renderDpr = dpr.toFixed(2);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       renderer.resize(canvas.width, canvas.height);
@@ -1087,6 +1096,7 @@ export default function ClosingEye({ exitProgress = 0 }: ClosingEyeProps) {
       renderFrame.earthScale = config.earthScale;
       renderFrame.earthLift = config.earthLift;
       renderFrame.earthGrain = config.earthGrain;
+      renderFrame.particleScale = particleVisualScaleForViewport(width, height);
       return renderer.draw(renderFrame);
     }
 

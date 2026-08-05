@@ -2,6 +2,48 @@ import { pageController } from './pageController'
 
 let suppressAdvanceClickUntil = 0
 
+/** A reading surface participates in scrolling only when it actually
+ * overflows. This keeps the original page-wheel behaviour for short lists. */
+function overflowingReadingSurface(
+  target: EventTarget | null,
+  clientX?: number,
+  clientY?: number,
+): HTMLElement | null {
+  if (target instanceof Element) {
+    const direct = target.closest<HTMLElement>('[data-native-scroll]')
+    if (direct && direct.scrollHeight > direct.clientHeight + 1) return direct
+  }
+
+  // Synthetic wheels and a few embedded-browser paths can report the frame
+  // root as their target. Resolve the visible reading surface geometrically
+  // so the same on-screen gesture still has one unambiguous owner.
+  if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return null
+  for (const surface of document.querySelectorAll<HTMLElement>('[data-native-scroll]')) {
+    if (surface.scrollHeight <= surface.clientHeight + 1) continue
+    const rect = surface.getBoundingClientRect()
+    if (
+      clientX! >= rect.left && clientX! <= rect.right
+      && clientY! >= rect.top && clientY! <= rect.bottom
+    ) return surface
+  }
+  return null
+}
+
+/** The lab scales its preview iframe, and some wheel paths then report the
+ * document root instead of the element below the pointer. The controller is
+ * the authoritative source of the visible page, so an overflowing list on
+ * that page still owns vertical input even when hit-testing is imprecise. */
+function currentOverflowingReadingSurface(): HTMLElement | null {
+  const currentId = pageController.getState().currentId
+  for (const surface of document.querySelectorAll<HTMLElement>('[data-native-scroll]')) {
+    if (
+      surface.dataset.pageId === currentId
+      && surface.scrollHeight > surface.clientHeight + 1
+    ) return surface
+  }
+  return null
+}
+
 /**
  * Inputs that trigger a page transition.
  *
@@ -38,6 +80,26 @@ export function installPageWheel(): () => void {
   let cooldownUntil = 0
   const onWheel = (e: WheelEvent) => {
     if (e.ctrlKey) return                          // let pinch-zoom through
+    // On a long research page the bibliography owns vertical input across the
+    // whole scene. It keeps that ownership at both boundaries, so an ordinary
+    // reading gesture can never turn into an accidental page transition.
+    const readingSurface = currentOverflowingReadingSurface()
+      ?? overflowingReadingSurface(e.target, e.clientX, e.clientY)
+    if (readingSurface) {
+      // Own the event completely. Relying on the browser's target-based native
+      // scroll is unreliable inside the scaled lab iframe: it can identify a
+      // descendant correctly yet still route the default action to the page.
+      // Applying the wheel's raw delta preserves trackpad momentum without
+      // adding easing, snapping, or any authored motion.
+      e.preventDefault()
+      const deltaUnit = e.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? 16
+        : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? readingSurface.clientHeight
+          : 1
+      readingSurface.scrollTop += e.deltaY * deltaUnit
+      return
+    }
     e.preventDefault()
     const now = performance.now()
     if (now < cooldownUntil) return

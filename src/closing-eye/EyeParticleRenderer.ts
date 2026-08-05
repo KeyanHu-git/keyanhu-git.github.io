@@ -82,6 +82,7 @@ export type EyeRenderFrame = {
   earthScale: number;
   earthLift: number;
   earthGrain: number;
+  particleScale: number;
 };
 
 type ParticleGroup = {
@@ -157,6 +158,7 @@ uniform vec2 u_flowSinCos;
 uniform float u_flowAmount;
 uniform float u_flowReverse;
 uniform float u_ambientPass;
+uniform float u_particleScale;
 
 out vec2 v_local;
 out vec2 v_shape;
@@ -244,18 +246,28 @@ void main() {
   float revealGain = mix(normalReveal, ambientReveal, u_ambientPass);
   float blinkTension = lid ? 1.0 + articulatedBlink * 0.16 : 1.0;
   float flowLift = lid ? 1.0 + flowPulse * a_flow.w * u_flowAmount * (0.72 + articulatedBlink * 0.28) : 1.0;
-  v_alpha = min(1.0, baseAlpha * u_brightness * layerGain * twinkle * revealGain * blinkTension * flowLift);
+  float opticalGain = 1.0 + (1.0 - u_particleScale) * 0.42;
+  v_alpha = min(1.0, baseAlpha * u_brightness * layerGain * twinkle * revealGain * blinkTension * flowLift * opticalGain);
   v_color = a_color;
 
+  // Uniform geometric shrinking exposes the sampling lattice on a compact
+  // display. Keep a deterministic minority of bright grains near full size,
+  // while shortening ordinary streaks so the field stays stellar, not woven.
+  float sparkle = smootherStep((baseAlpha - 0.48) / 0.42) * smootherStep((a_phase.z - 0.70) / 0.28);
+  float pointScale = mix(u_particleScale, 1.0, sparkle);
+  float streakWidthScale = mix(u_particleScale, 1.0, sparkle * 0.72);
+  float baseLengthScale = u_particleScale - (1.0 - u_particleScale) * 0.12;
+  float brightLengthScale = min(1.0, u_particleScale + 0.08);
+  float streakLengthScale = mix(baseLengthScale, brightLengthScale, sparkle);
   vec2 offset;
   if (u_shape < 0.5) {
-    float radius = max(0.26, sizeValue * 0.53);
+    float radius = max(0.26 * pointScale, sizeValue * 0.53 * pointScale);
     offset = a_corner * radius * 2.0;
     v_local = a_corner * 2.0;
     v_shape = vec2(0.0);
   } else {
-    float renderedLength = lengthValue * (layer > 1.5 && layer < 2.5 ? 1.0 + u_irisGlow * 0.08 : 1.0) * (0.68 + formation * 0.32);
-    float renderedWidth = max(0.42, sizeValue * 0.66);
+    float renderedLength = lengthValue * (layer > 1.5 && layer < 2.5 ? 1.0 + u_irisGlow * 0.08 : 1.0) * (0.68 + formation * 0.32) * streakLengthScale;
+    float renderedWidth = max(0.42 * streakWidthScale, sizeValue * 0.66 * streakWidthScale);
     vec2 normal = vec2(-direction.y, direction.x);
     float totalLength = renderedLength + renderedWidth;
     offset = direction * a_corner.x * totalLength + normal * a_corner.y * renderedWidth;
@@ -397,6 +409,7 @@ uniform float u_earthGain;
 uniform float u_earthReveal;
 uniform float u_earthLift;
 uniform float u_earthGrain;
+uniform float u_particleScale;
 
 out vec2 v_local;
 out vec3 v_color;
@@ -497,9 +510,12 @@ void main() {
   float arrivalGain = 1.0 + arrivalPulse * (atmosphere ? 0.42 : nightLight ? 0.82 : coastSignal ? 0.3 : 0.08);
 
   float valid = step(0.0, zTilted) * step(0.0, eyeProgress) * step(eyeProgress, 1.0);
-  v_alpha = min(1.0, a_metrics.y * visibility * particleKind * u_earthGain * shimmer * eyelidFade * lidContact * cornealGain * cornerShade * reflectionCrop * reflectionResolve * surfaceSweep * arrivalGain) * valid;
+  float opticalGain = 1.0 + (1.0 - u_particleScale) * 0.38;
+  v_alpha = min(1.0, a_metrics.y * visibility * particleKind * u_earthGain * shimmer * eyelidFade * lidContact * cornealGain * cornerShade * reflectionCrop * reflectionResolve * surfaceSweep * arrivalGain * opticalGain) * valid;
   v_color = a_colorGain.rgb;
-  float radius = max(0.34, a_metrics.x * (atmosphere ? 0.78 : 0.62) * (1.0 + arrivalPulse * (nightLight ? 0.34 : atmosphere ? 0.16 : 0.06)));
+  float brightPreservation = nightLight ? 0.82 : coastSignal ? 0.44 : atmosphere ? 0.28 : 0.0;
+  float opticalScale = mix(u_particleScale, 1.0, brightPreservation);
+  float radius = max(0.34 * opticalScale, a_metrics.x * (atmosphere ? 0.78 : 0.62) * (1.0 + arrivalPulse * (nightLight ? 0.34 : atmosphere ? 0.16 : 0.06)) * opticalScale);
   vec2 pixelPosition = position + a_corner * radius * 2.0;
   gl_Position = vec4(
     pixelPosition.x / u_resolution.x * 2.0 - 1.0,
@@ -652,13 +668,13 @@ export class EyeParticleRenderer {
     this.earthProgram = createProgram(gl, EARTH_VERTEX, EARTH_FRAGMENT);
     this.particleUniforms = getUniforms(gl, this.particleProgram, [
       "u_resolution", "u_center", "u_pointer", "u_irisR", "u_lidScale", "u_irisScale", "u_blinkClosure",
-      "u_entranceProgress", "u_introSettled", "u_interiorReveal", "u_brightness", "u_irisGlow", "u_shape", "u_drift", "u_twinkle", "u_flowSinCos", "u_flowAmount", "u_flowReverse", "u_ambientPass",
+      "u_entranceProgress", "u_introSettled", "u_interiorReveal", "u_brightness", "u_irisGlow", "u_shape", "u_drift", "u_twinkle", "u_flowSinCos", "u_flowAmount", "u_flowReverse", "u_ambientPass", "u_particleScale",
     ]);
     this.apertureUniforms = getUniforms(gl, this.apertureProgram, ["u_resolution"]);
     this.radialUniforms = getUniforms(gl, this.radialProgram, ["u_resolution", "u_center", "u_radius", "u_color", "u_alpha", "u_softStart", "u_ringInner", "u_quadrant"]);
     this.earthUniforms = getUniforms(gl, this.earthProgram, [
       "u_resolution", "u_globeCenter", "u_globeRadius", "u_corneaBasis", "u_viewSinCos", "u_tiltSinCos", "u_shimmerSinCos", "u_eyeCenter", "u_eyeSize",
-      "u_outer", "u_inner", "u_upperC1", "u_upperC2", "u_lowerC1", "u_lowerC2", "u_earthGain", "u_earthReveal", "u_earthLift", "u_earthGrain",
+      "u_outer", "u_inner", "u_upperC1", "u_upperC2", "u_lowerC1", "u_lowerC2", "u_earthGain", "u_earthReveal", "u_earthLift", "u_earthGrain", "u_particleScale",
     ]);
 
     const quadBuffer = gl.createBuffer();
@@ -900,6 +916,7 @@ export class EyeParticleRenderer {
     gl.uniform1f(uniforms.u_flowAmount, frame.muscleFlow);
     gl.uniform1f(uniforms.u_flowReverse, frame.flowReverse);
     gl.uniform1f(uniforms.u_ambientPass, ambientPass);
+    gl.uniform1f(uniforms.u_particleScale, frame.particleScale);
   }
 
   private drawParticleGroup(group: ParticleGroup | null, shape: number) {
@@ -953,6 +970,7 @@ export class EyeParticleRenderer {
     gl.uniform1f(uniforms.u_earthReveal, frame.earthReveal);
     gl.uniform1f(uniforms.u_earthLift, frame.earthLift);
     gl.uniform1f(uniforms.u_earthGrain, frame.earthGrain);
+    gl.uniform1f(uniforms.u_particleScale, frame.particleScale);
     gl.bindVertexArray(this.earthPoints.vao);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.earthPoints.count);
   }
@@ -1210,9 +1228,17 @@ class CanvasEyeFallbackRenderer {
       const ambientReveal = (1 - formation) * (dot.layer === "sclera" ? 0.024 : dot.layer === "iris" ? 0.036 : 0.03);
       const revealGain = ambientPass ? ambientReveal : normalReveal;
       const flowLift = lid ? 1 + flowPulse * (dot.flowGain ?? 0) * frame.muscleFlow * (0.72 + articulatedBlink * 0.28) : 1;
-      const alpha = Math.min(1, dot.alpha * frame.brightness * layerGain * twinkle * revealGain * (lid ? 1 + articulatedBlink * 0.16 : 1) * flowLift);
+      const opticalGain = 1 + (1 - frame.particleScale) * 0.42;
+      const alpha = Math.min(1, dot.alpha * frame.brightness * layerGain * twinkle * revealGain * (lid ? 1 + articulatedBlink * 0.16 : 1) * flowLift * opticalGain);
       if (alpha <= 0.001) continue;
       const color = PARTICLE_COLOR_CSS[dot.colorIndex ?? 0] ?? PARTICLE_COLOR_CSS[0];
+      const phaseUnit = dot.phase / (Math.PI * 2);
+      const sparkle = smoothUnit((dot.alpha - 0.48) / 0.42) * smoothUnit((phaseUnit - 0.7) / 0.28);
+      const pointScale = mixNumber(frame.particleScale, 1, sparkle);
+      const streakWidthScale = mixNumber(frame.particleScale, 1, sparkle * 0.72);
+      const baseLengthScale = frame.particleScale - (1 - frame.particleScale) * 0.12;
+      const brightLengthScale = Math.min(1, frame.particleScale + 0.08);
+      const streakLengthScale = mixNumber(baseLengthScale, brightLengthScale, sparkle);
       context.globalAlpha = alpha;
       if (dot.shape === "point") {
         if (fillColor !== color) {
@@ -1220,15 +1246,15 @@ class CanvasEyeFallbackRenderer {
           context.fillStyle = color;
         }
         context.beginPath();
-        context.arc(x, y, Math.max(0.26, dot.size * 0.53), 0, Math.PI * 2);
+        context.arc(x, y, Math.max(0.26 * pointScale, dot.size * 0.53 * pointScale), 0, Math.PI * 2);
         context.fill();
       } else {
         if (strokeColor !== color) {
           strokeColor = color;
           context.strokeStyle = color;
         }
-        const length = dot.length * (dot.layer === "iris" ? 1 + frame.irisGlow * 0.08 : 1) * (0.68 + formation * 0.32);
-        context.lineWidth = Math.max(0.42, dot.size * 0.66);
+        const length = dot.length * (dot.layer === "iris" ? 1 + frame.irisGlow * 0.08 : 1) * (0.68 + formation * 0.32) * streakLengthScale;
+        context.lineWidth = Math.max(0.42 * streakWidthScale, dot.size * 0.66 * streakWidthScale);
         context.beginPath();
         context.moveTo(x - directionX * length * 0.5, y - directionY * length * 0.5);
         context.lineTo(x + directionX * length * 0.5, y + directionY * length * 0.5);
@@ -1317,7 +1343,8 @@ class CanvasEyeFallbackRenderer {
       const limb = 1 - smoothUnit((zTilted - 0.035) / 0.305);
       const visibility = atmosphere ? 1.18 : 0.28 + zTilted * 0.44 + limb * 0.58;
       const arrivalGain = 1 + arrivalPulse * (atmosphere ? 0.42 : nightLight ? 0.82 : coastSignal ? 0.3 : 0.08);
-      const alpha = Math.min(1, dot.alpha * visibility * particleKind * gain * shimmer * crop * reflectionResolve * surfaceSweep * arrivalGain);
+      const opticalGain = 1 + (1 - frame.particleScale) * 0.38;
+      const alpha = Math.min(1, dot.alpha * visibility * particleKind * gain * shimmer * crop * reflectionResolve * surfaceSweep * arrivalGain * opticalGain);
       const color = GLOBE_COLOR_CSS[dot.colorIndex ?? 0] ?? GLOBE_COLOR_CSS[0];
       if (fillColor !== color) {
         fillColor = color;
@@ -1326,7 +1353,9 @@ class CanvasEyeFallbackRenderer {
       context.globalAlpha = alpha;
       context.beginPath();
       const arrivalScale = 1 + arrivalPulse * (nightLight ? 0.34 : atmosphere ? 0.16 : 0.06);
-      context.arc(positionX, positionY, Math.max(0.34, dot.size * (atmosphere ? 0.78 : 0.62) * arrivalScale), 0, Math.PI * 2);
+      const brightPreservation = nightLight ? 0.82 : coastSignal ? 0.44 : atmosphere ? 0.28 : 0;
+      const opticalScale = mixNumber(frame.particleScale, 1, brightPreservation);
+      context.arc(positionX, positionY, Math.max(0.34 * opticalScale, dot.size * (atmosphere ? 0.78 : 0.62) * arrivalScale * opticalScale), 0, Math.PI * 2);
       context.fill();
     }
   }

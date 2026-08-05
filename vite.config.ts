@@ -13,11 +13,35 @@ export default defineConfig(() => ({
   // This repository is the user-level GitHub Pages site, so production is
   // served from https://keyanhu-git.github.io/ rather than a project subpath.
   base: '/',
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'mobile-lab-frame-policy',
+      apply: 'serve',
+      transformIndexHtml(html) {
+        // Production keeps frame-src disabled. The local optimization lab
+        // alone needs a same-origin iframe so media queries see a real phone
+        // viewport instead of a scaled desktop container.
+        return html.replace("frame-src 'none'", "frame-src 'self'")
+      },
+    },
+  ],
   server: {
     port: 5173,
     open: false,
     host: '127.0.0.1'
+  },
+  // Keep dependency discovery bounded and deterministic for the mobile lab.
+  // The React plugin contributes its required runtime entries explicitly.
+  optimizeDeps: {
+    noDiscovery: true,
+    include: [
+      'react',
+      'react-dom',
+      'react-dom/client',
+      'react/jsx-runtime',
+      'react/jsx-dev-runtime',
+    ],
   },
   build: {
     target: 'esnext',
