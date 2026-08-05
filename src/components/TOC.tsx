@@ -4,9 +4,8 @@ import { PAGES } from '../content/pages'
 import styles from './TOC.module.css'
 
 /**
- * Right-edge table of contents. Soft mix-blend with the particle cloud
- * (entries dim slightly when particles pass through). Cinnabar dot
- * marks the active page; dusty-purple pulse marks the pending target.
+ * Desktop: a quiet chapter ruler whose labels surface on approach/focus.
+ * Compact layouts keep the established bottom progress navigation.
  */
 export default function TOC() {
   const state = useStore(pageController.store)
@@ -30,6 +29,7 @@ export default function TOC() {
                 }}
                 className={`${styles.item} ${active ? styles.active : ''} ${pending ? styles.pending : ''}`}
                 aria-label={p.tocLabel}
+                aria-current={active ? 'page' : undefined}
               >
                 <span className={styles.dot} aria-hidden="true" />
                 <span className={styles.label} aria-hidden="true">

@@ -21,7 +21,10 @@ import styles from './BackgroundScene.module.css'
  */
 
 async function buildPageField(
-  def: PageDef, viewportWidth: number, viewportHeight: number
+  def: PageDef,
+  viewportWidth: number,
+  viewportHeight: number,
+  researchTitleScale = 1,
 ): Promise<TargetField> {
   // The closing scene has its own particle renderer. The main title pool
   // still needs destinations for particle-level continuity, but those
@@ -30,18 +33,26 @@ async function buildPageField(
   if (def.id === 'about') {
     return buildEyeHandoffField(viewportWidth, viewportHeight)
   }
+  const fontScale = def.id === 'multimodal' || def.id === 'earth-observation'
+    ? researchTitleScale
+    : 1
   return buildTitleTextField({
     text: def.title,
     italic: def.italic,
     italicSuffix: def.italicSuffix,
-  }, viewportWidth, viewportHeight)
+  }, viewportWidth, viewportHeight, fontScale)
 }
 
 async function buildAllPageFields(
-  viewportWidth: number, viewportHeight: number
+  viewportWidth: number,
+  viewportHeight: number,
+  researchTitleScale = 1,
 ): Promise<Map<PageId, TargetField>> {
   const entries = await Promise.all(
-    PAGES.map(async (p) => [p.id, await buildPageField(p, viewportWidth, viewportHeight)] as const)
+    PAGES.map(async (p) => [
+      p.id,
+      await buildPageField(p, viewportWidth, viewportHeight, researchTitleScale),
+    ] as const)
   )
   return new Map(entries)
 }
@@ -52,8 +63,14 @@ const easeInOutCubic = (x: number) =>
 
 export default function BackgroundScene({
   entered = false,
+  researchAnchorYRatio,
+  researchTitleScale = 1,
 }: {
   entered?: boolean
+  /** Optically lifts the two research-direction title fields. */
+  researchAnchorYRatio?: number
+  /** Scales research title targets without touching ambient particles. */
+  researchTitleScale?: number
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const handleRef = useRef<ParticleHandle | null>(null)
@@ -61,6 +78,10 @@ export default function BackgroundScene({
   const entryProgressRef = useRef(entered ? 1 : 0)
   const refreshStageRef = useRef<(() => void) | null>(null)
   const entryRafRef = useRef(0)
+  const researchAnchorYRatioRef = useRef(researchAnchorYRatio)
+  const researchTitleScaleRef = useRef(
+    Math.max(0.65, Math.min(1.15, researchTitleScale)),
+  )
 
   // 1. boot the engine + preload every page's field, then wire to controller
   useEffect(() => {
@@ -80,7 +101,8 @@ export default function BackgroundScene({
         fields: fieldsRef.current,
         viewportWidth: window.innerWidth,
         viewportHeight: window.innerHeight,
-        entryProgress: entryProgressRef.current
+        entryProgress: entryProgressRef.current,
+        researchAnchorYRatio: researchAnchorYRatioRef.current,
       }))
     }
 
@@ -89,7 +111,11 @@ export default function BackgroundScene({
 
     const rebuildFieldsForViewport = async (viewportWidth: number) => {
       const seq = ++rebuildSeq
-      const nextFields = await buildAllPageFields(viewportWidth, window.innerHeight)
+      const nextFields = await buildAllPageFields(
+        viewportWidth,
+        window.innerHeight,
+        researchTitleScaleRef.current,
+      )
       if (cancelled || seq !== rebuildSeq) return
       fieldsRef.current = nextFields
       fieldWidth = viewportWidth
@@ -112,7 +138,11 @@ export default function BackgroundScene({
 
     const wireUp = async () => {
       const initialWidth = window.innerWidth
-      const initialFields = await buildAllPageFields(initialWidth, window.innerHeight)
+      const initialFields = await buildAllPageFields(
+        initialWidth,
+        window.innerHeight,
+        researchTitleScaleRef.current,
+      )
       if (cancelled) return
       fieldsRef.current = initialFields
       fieldWidth = initialWidth
@@ -174,6 +204,11 @@ export default function BackgroundScene({
       }
     }
   }, [entered])
+
+  useEffect(() => {
+    researchAnchorYRatioRef.current = researchAnchorYRatio
+    refreshStageRef.current?.()
+  }, [researchAnchorYRatio])
 
   // 2. tab hidden → suspend the engine RAF
   useEffect(() => {

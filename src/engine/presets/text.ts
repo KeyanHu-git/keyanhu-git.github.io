@@ -75,9 +75,13 @@ export async function buildTitleTextField(
   spec: TitleTextSpec,
   viewportWidth: number,
   viewportHeight?: number,
+  fontScale = 1,
 ): Promise<TargetField> {
   const fullText = spec.text + (spec.italicSuffix ?? '')
-  const fontPx = titleFontPxFor(fullText, viewportWidth, spec.italic, viewportHeight)
+  const safeFontScale = Number.isFinite(fontScale)
+    ? Math.max(0.65, Math.min(1.15, fontScale))
+    : 1
+  const fontPx = titleFontPxFor(fullText, viewportWidth, spec.italic, viewportHeight) * safeFontScale
   const compact = viewportHeight !== undefined && Math.min(viewportWidth, viewportHeight) < 600
   return buildTargetField({
     text: spec.text,

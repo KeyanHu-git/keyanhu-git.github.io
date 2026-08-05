@@ -1,0 +1,7 @@
+.preview {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  color: var(--fg);
+  background: var(--bg);
+}

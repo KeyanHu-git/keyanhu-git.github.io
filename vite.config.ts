@@ -16,13 +16,14 @@ export default defineConfig(() => ({
   plugins: [
     react(),
     {
-      name: 'mobile-lab-frame-policy',
+      name: 'local-labs-frame-policy',
       apply: 'serve',
       transformIndexHtml(html) {
-        // Production keeps frame-src disabled. The local optimization lab
-        // alone needs a same-origin iframe so media queries see a real phone
-        // viewport instead of a scaled desktop container.
-        return html.replace("frame-src 'none'", "frame-src 'self'")
+        // Local visual labs use a same-origin iframe. Production keeps frames
+        // disabled; the two explicitly allowlisted paper-image origins are
+        // shared by the lab and live research pages.
+        return html
+          .replace("frame-src 'none'", "frame-src 'self'")
       },
     },
   ],

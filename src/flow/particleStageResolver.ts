@@ -9,10 +9,27 @@ export interface ParticleStageResolverInput {
   viewportWidth: number
   viewportHeight: number
   entryProgress: number
+  /** Optional optical lift for the two research-direction title fields. */
+  researchAnchorYRatio?: number
 }
 
-function anchorFor(id: PageId, viewportWidth: number, viewportHeight: number) {
+function anchorFor(
+  id: PageId,
+  viewportWidth: number,
+  viewportHeight: number,
+  researchAnchorYRatio?: number,
+) {
   const compact = Math.min(viewportWidth, viewportHeight) < 600
+  if (
+    !compact
+    && researchAnchorYRatio !== undefined
+    && (id === 'multimodal' || id === 'earth-observation')
+  ) {
+    return {
+      x: viewportWidth * 0.5,
+      y: viewportHeight * Math.max(0.18, Math.min(0.42, researchAnchorYRatio)),
+    }
+  }
   if (id === 'about' && !compact && viewportWidth >= 760) {
     return { x: viewportWidth * 0.345, y: viewportHeight * 0.46 }
   }
@@ -33,16 +50,17 @@ export function resolveParticleStage({
   fields,
   viewportWidth,
   viewportHeight,
-  entryProgress
+  entryProgress,
+  researchAnchorYRatio,
 }: ParticleStageResolverInput): Partial<ParticleStage> {
   const currentField = fields.get(pageState.currentId) ?? null
   const nextField = pageState.toId ? (fields.get(pageState.toId) ?? null) : null
 
   const fromAnchor = anchorFor(
-    pageState.currentId, viewportWidth, viewportHeight
+    pageState.currentId, viewportWidth, viewportHeight, researchAnchorYRatio
   )
   const toAnchor = pageState.toId
-    ? anchorFor(pageState.toId, viewportWidth, viewportHeight)
+    ? anchorFor(pageState.toId, viewportWidth, viewportHeight, researchAnchorYRatio)
     : fromAnchor
   const anchorProgress = pageState.phase === 'transitioning'
     ? pageState.progress

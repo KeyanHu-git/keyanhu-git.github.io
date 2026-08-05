@@ -9,6 +9,9 @@ import { pageController } from './flow/pageController'
 import { useStore } from './flow/useStore'
 import styles from './App.module.css'
 
+const RESEARCH_TITLE_Y_RATIO = 0.2
+const RESEARCH_TITLE_SCALE = 0.88
+
 /**
  * One single page. Particle cloud is the entire visual medium; HTML on
  * top provides the small subtitle / meta / links. Navigation never
@@ -80,7 +83,11 @@ export default function App() {
 
   return (
     <div className={styles.app}>
-      <BackgroundScene entered={entered} />
+      <BackgroundScene
+        entered={entered}
+        researchAnchorYRatio={RESEARCH_TITLE_Y_RATIO}
+        researchTitleScale={RESEARCH_TITLE_SCALE}
+      />
       <FinalEyeScene present={closingPresent} exitProgress={closingExitProgress} />
       <div className={`${styles.chrome} ${entered ? styles.chromeReady : styles.chromeIntro}`}>
         <PageStage />

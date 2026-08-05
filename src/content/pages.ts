@@ -1,39 +1,39 @@
 /**
  * Page registry — every state of the single-page flow.
  *
- * The site is one page; "navigating" between entries means the particle
- * cloud transports from one target distribution to the next via flow
- * matching. Each entry defines the particle target (the big word at
- * the centre), a subtitle, and either a single meta line (home / about)
- * or a list of publication rows (the research-direction pages).
+ * The site is one page; navigating between entries transports the same
+ * particle field into a new information state. Research pages share one
+ * structured publication model so the production view and its layout lab
+ * cannot drift apart.
  */
 
 export type PageId = 'home' | 'multimodal' | 'earth-observation' | 'about'
 
-/** One publication row on a research-direction page. */
 export interface WorkEntry {
-  /** Work title — the medium tier of the brightness/size ladder. */
+  id: string
   title: string
-  /** Mono meta strip — venue · author position. */
-  meta: string
-  /** Outbound links for this work (doi preferred, then code). */
+  authors: string[]
+  venue: string
+  role: string
   links?: { label: string; href: string }[]
+  image: string
+  imageAlt: string
+  imagePosition?: string
 }
 
 export interface PageDef {
   id: PageId
-  /** TOC short label */
+  /** TOC short label. */
   tocLabel: string
-  /** Particle target — the giant centre word */
+  /** Particle target — the giant centre word. */
   title: string
   italic: boolean
-  /** Optional italic suffix rendered in the same font (e.g. " Hu") */
   italicSuffix?: string
-  /** Italic subtitle line under the title (HTML allowed for <em> / <br>) */
+  /** Italic subtitle line under the particle title. */
   subtitle: string
-  /** Single mono meta strip — used by home / about. */
+  /** Single mono meta strip — used by home. */
   meta?: string
-  /** Publication rows — used by direction pages (multimodal / earth-observation). */
+  /** Publication rows — used by the two research-direction pages. */
   works?: WorkEntry[]
   /** A deliberately small closing surface beside the unresolved field. */
   closing?: {
@@ -50,50 +50,66 @@ export const PAGES: PageDef[] = [
     italic: false,
     italicSuffix: ' Hu',
     subtitle: 'The whole of life lies in seeing.',
-    meta: '// graduate student · central south university · changsha'
+    meta: '// graduate student · central south university · changsha',
   },
   {
     id: 'multimodal',
     tocLabel: '02  Multimodal',
     title: 'Multimodal Generation',
     italic: false,
-    subtitle:
-      'Migrating generative priors across modalities, and<br>resolving the discriminative–generative trade-off.',
+    subtitle: 'Migrating generative priors across modalities, and resolving the discriminative–generative trade-off.',
     works: [
       {
+        id: 'idgbr',
         title: 'A Gift from the Integration of Discriminative and Diffusion-based Generative Learning: Boundary Refinement Remote Sensing Semantic Segmentation',
-        meta: '// tpami 2026 · second author',
+        authors: ['Hao Wang', 'Keyan Hu', 'Xin Guo', 'Haifeng Li', 'Chao Tao'],
+        venue: 'IEEE TPAMI · 2026',
+        role: 'second author',
         links: [
-          { label: 'doi',  href: 'https://doi.org/10.1109/TPAMI.2026.3654243' },
-          { label: 'code', href: 'https://github.com/KeyanHu-git/IDGBR' }
-        ]
-      }
-    ]
+          { label: 'doi', href: 'https://doi.org/10.1109/TPAMI.2026.3654243' },
+          { label: 'code', href: 'https://github.com/KeyanHu-git/IDGBR' },
+        ],
+        image: 'https://raw.githubusercontent.com/KeyanHu-git/IDGBR/main/images/overview_figure.png',
+        imageAlt: 'Comparison of diffusion-generated maps and discriminative predictions for remote-sensing segmentation.',
+        imagePosition: '22% center',
+      },
+    ],
   },
   {
     id: 'earth-observation',
     tocLabel: '03  Earth Observation',
     title: 'Earth Observation',
     italic: false,
-    subtitle:
-      "Environmental remote sensing — recovering what<br>the satellites can’t measure directly.",
+    subtitle: 'Environmental remote sensing — recovering what the satellites cannot measure directly.',
     works: [
       {
-        title: 'Progressive Scale Convolutional Network for Spatio-Temporal Downscaling of Soil Moisture',
-        meta: '// journal of hydrology 2026 · co-first',
+        id: 'pscnet',
+        title: 'Progressive Scale Convolutional Network for Spatio-Temporal Downscaling of Soil Moisture: A Case Study over the Tibetan Plateau',
+        authors: ['Ziyu Zhou', 'Keyan Hu', 'Ling Zhang', 'Zhaohui Xue', 'Yutian Fang', 'Yusha Zheng'],
+        venue: 'Journal of Hydrology · 2026',
+        role: 'co-first author',
         links: [
-          { label: 'doi',  href: 'https://doi.org/10.1016/j.jhydrol.2026.135854' },
-          { label: 'code', href: 'https://github.com/KeyanHu-git/PSCNet' }
-        ]
+          { label: 'doi', href: 'https://doi.org/10.1016/j.jhydrol.2026.135854' },
+          { label: 'code', href: 'https://github.com/KeyanHu-git/PSCNet' },
+        ],
+        image: 'https://raw.githubusercontent.com/KeyanHu-git/PSCNet/main/Draw/orginal_darw.png',
+        imageAlt: 'Spatial soil-moisture reconstruction comparisons across the Tibetan Plateau.',
+        imagePosition: 'center center',
       },
       {
+        id: 'schanger',
         title: 'SChanger: Change Detection from a Semantic Change and Spatial Consistency Perspective',
-        meta: '// j-stars 2025 · second author',
+        authors: ['Ziyu Zhou', 'Keyan Hu', 'Yutian Fang', 'Xiaoping Rui'],
+        venue: 'IEEE J-STARS · 2025',
+        role: 'second author',
         links: [
-          { label: 'doi', href: 'https://doi.org/10.1109/JSTARS.2025.3555849' }
-        ]
-      }
-    ]
+          { label: 'doi', href: 'https://doi.org/10.1109/JSTARS.2025.3555849' },
+        ],
+        image: 'https://arxiv.org/html/2503.20734/x7.png',
+        imageAlt: 'Qualitative change-detection results comparing SChanger with prior methods.',
+        imagePosition: 'center center',
+      },
+    ],
   },
   {
     id: 'about',
@@ -105,14 +121,14 @@ export const PAGES: PageDef[] = [
       eyebrow: '04 / STILL LOOKING',
       links: [
         { label: 'email', href: 'mailto:phycheor@gmail.com' },
-        { label: 'github', href: 'https://github.com/KeyanHu-git' }
-      ]
-    }
-  }
+        { label: 'github', href: 'https://github.com/KeyanHu-git' },
+      ],
+    },
+  },
 ]
 
 export function nextPageId(current: PageId, dir: 1 | -1 = 1): PageId {
-  const i = PAGES.findIndex((p) => p.id === current)
+  const i = PAGES.findIndex((page) => page.id === current)
   const n = (i + dir + PAGES.length) % PAGES.length
   return PAGES[n].id
 }
