@@ -15,7 +15,7 @@ export default function ResearchPage({
   page,
   opacity,
   titleY = 20,
-  imageWidth = 24,
+  imageWidth = 21,
   renderFigure,
   figureCaption = 'representative figure',
 }: ResearchPageProps) {

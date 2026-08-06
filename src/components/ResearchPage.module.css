@@ -39,7 +39,7 @@
   right: 0;
   bottom: clamp(2rem, 4.5vh, 3.4rem);
   left: 0;
-  width: min(82vw, 1110px);
+  width: min(90vw, 1320px);
   margin-inline: auto;
   overflow-y: auto;
   overscroll-behavior-y: contain;
@@ -64,10 +64,10 @@
   display: grid;
   min-height: clamp(152px, 20vh, 188px);
   grid-template-columns:
-    minmax(0, calc(100% - var(--research-image-width) - clamp(2.6rem, 4vw, 4.1rem)))
+    minmax(0, calc(100% - var(--research-image-width) - clamp(2.2rem, 3vw, 3.2rem)))
     var(--research-image-width);
   align-items: center;
-  gap: clamp(2.6rem, 4vw, 4.1rem);
+  gap: clamp(2.2rem, 3vw, 3.2rem);
   padding: clamp(0.75rem, 1.6vh, 1.15rem) 0;
   transition: opacity var(--dur-fast) var(--ease-out);
 }
@@ -121,7 +121,7 @@
 }
 
 .paperCopy h2 {
-  max-width: 42rem;
+  max-width: 54rem;
   margin: 0 0 0.55rem;
   color: rgba(240, 238, 233, 0.92);
   font-family: var(--serif);
@@ -129,7 +129,7 @@
   font-weight: 400;
   line-height: 1.22;
   letter-spacing: -0.012em;
-  text-wrap: balance;
+  text-wrap: pretty;
   transition: color var(--dur-fast) var(--ease-out);
 }
 

@@ -26,7 +26,7 @@ const VIEWPORT_PRESETS: ViewportPreset[] = [
 const DEFAULT_CONFIG: ResearchPreviewConfig = {
   pageId: 'multimodal',
   titleY: 20,
-  imageWidth: 24,
+  imageWidth: 21,
 }
 
 export default function ResearchLayoutLab() {
@@ -212,7 +212,7 @@ export default function ResearchLayoutLab() {
               <span>figure column <b>{config.imageWidth}%</b></span>
               <input
                 type="range"
-                min="24"
+                min="18"
                 max="40"
                 step="1"
                 value={config.imageWidth}

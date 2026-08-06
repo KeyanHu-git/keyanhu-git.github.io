@@ -24,7 +24,7 @@ type ResearchPreviewMessage = {
 const DEFAULT_CONFIG: ResearchPreviewConfig = {
   pageId: 'multimodal',
   titleY: 20,
-  imageWidth: 24,
+  imageWidth: 21,
 }
 
 const RESEARCH_TITLE_SCALE = 0.88
@@ -45,7 +45,7 @@ function readInitialConfig(): ResearchPreviewConfig {
   return {
     pageId: isResearchPageId(pageId) ? pageId : DEFAULT_CONFIG.pageId,
     titleY: bounded(query.get('title-y'), 20, 36, DEFAULT_CONFIG.titleY),
-    imageWidth: bounded(query.get('image-width'), 24, 40, DEFAULT_CONFIG.imageWidth),
+    imageWidth: bounded(query.get('image-width'), 18, 40, DEFAULT_CONFIG.imageWidth),
   }
 }
 
@@ -75,7 +75,7 @@ export default function ResearchLayoutPreview() {
       setConfig({
         pageId: next.pageId,
         titleY: bounded(next.titleY, 20, 36, DEFAULT_CONFIG.titleY),
-        imageWidth: bounded(next.imageWidth, 24, 40, DEFAULT_CONFIG.imageWidth),
+        imageWidth: bounded(next.imageWidth, 18, 40, DEFAULT_CONFIG.imageWidth),
       })
 
       const state = pageController.getState()
