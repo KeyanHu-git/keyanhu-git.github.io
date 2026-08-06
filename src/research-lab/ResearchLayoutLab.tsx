@@ -121,7 +121,7 @@ export default function ResearchLayoutLab() {
           <i aria-hidden="true" />
           <span>{Math.round(fitScale * 100)}% view</span>
           <i aria-hidden="true" />
-          <span>left text / right figure</span>
+          <span>single frame / layered media</span>
         </div>
       </header>
 
@@ -229,7 +229,7 @@ export default function ResearchLayoutLab() {
               <h2>Current rule</h2>
             </div>
             <p>
-              Full authors remain on the left. Each publication owns one fixed representative figure on the right. Rows stay transparent; only spacing and a hairline separate them.
+              One frame remains visible at a time. A deliberate first hover, or a return after moving well away, advances once; small re-entries do nothing. Click or a short horizontal swipe commits exactly one change. The selected image persists, with no arrows, dots, counters or helper copy inside the paper row.
             </p>
           </section>
         </aside>

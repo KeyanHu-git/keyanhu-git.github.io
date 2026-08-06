@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { PageDef, WorkEntry } from '../content/pages'
 import styles from './ResearchPage.module.css'
 
@@ -7,6 +7,8 @@ interface ResearchPageProps {
   opacity: number
   titleY?: number
   imageWidth?: number
+  renderFigure?: (paper: WorkEntry, eager: boolean) => ReactNode
+  figureCaption?: string | null
 }
 
 export default function ResearchPage({
@@ -14,6 +16,8 @@ export default function ResearchPage({
   opacity,
   titleY = 20,
   imageWidth = 24,
+  renderFigure,
+  figureCaption = 'representative figure',
 }: ResearchPageProps) {
   const pageIndex = page.tocLabel.trim().split(/\s+/)[0]
   const layerStyle = {
@@ -48,6 +52,8 @@ export default function ResearchPage({
               paper={paper}
               number={`${pageIndex}.${index + 1}`}
               eager={index === 0}
+              renderFigure={renderFigure}
+              figureCaption={figureCaption}
             />
           ))}
         </ol>
@@ -60,10 +66,14 @@ function PaperRow({
   paper,
   number,
   eager,
+  renderFigure,
+  figureCaption,
 }: {
   paper: WorkEntry
   number: string
   eager: boolean
+  renderFigure?: (paper: WorkEntry, eager: boolean) => ReactNode
+  figureCaption: string | null
 }) {
   return (
     <li className={styles.paperRow}>
@@ -102,14 +112,16 @@ function PaperRow({
       </div>
 
       <figure className={styles.figure}>
-        <img
-          src={paper.image}
-          alt={paper.imageAlt}
-          style={{ objectPosition: paper.imagePosition }}
-          loading={eager ? 'eager' : 'lazy'}
-          decoding="async"
-        />
-        <span aria-hidden="true">representative figure</span>
+        {renderFigure ? renderFigure(paper, eager) : (
+          <img
+            src={paper.image}
+            alt={paper.imageAlt}
+            style={{ objectPosition: paper.imagePosition }}
+            loading={eager ? 'eager' : 'lazy'}
+            decoding="async"
+          />
+        )}
+        {figureCaption && <span aria-hidden="true">{figureCaption}</span>}
       </figure>
     </li>
   )

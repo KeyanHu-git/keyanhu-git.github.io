@@ -1,6 +1,7 @@
 import { loopEyeExitProgress, pageController } from '../flow/pageController'
 import { useStore } from '../flow/useStore'
 import { PAGES, type PageDef } from '../content/pages'
+import PaperMediaStack from '../research-lab/PaperMediaStack'
 import ResearchPage from './ResearchPage'
 import styles from './PageStage.module.css'
 
@@ -70,6 +71,10 @@ function Layer({
         key={`${def.id}:${stateKey}`}
         page={def}
         opacity={opacity}
+        renderFigure={(paper, eager) => (
+          <PaperMediaStack paper={paper} eager={eager} />
+        )}
+        figureCaption={null}
       />
     )
   }

@@ -3,6 +3,7 @@ import BackgroundScene from '../components/BackgroundScene'
 import ResearchPage from '../components/ResearchPage'
 import { pageController } from '../flow/pageController'
 import { useStore } from '../flow/useStore'
+import PaperMediaStack from './PaperMediaStack'
 import {
   RESEARCH_LAB_PAGES,
   type ResearchLabPageId,
@@ -114,6 +115,10 @@ export default function ResearchLayoutPreview() {
         opacity={outOpacity}
         titleY={config.titleY}
         imageWidth={config.imageWidth}
+        renderFigure={(paper, eager) => (
+          <PaperMediaStack paper={paper} eager={eager} />
+        )}
+        figureCaption={null}
       />
       {inFlight && incoming && (
         <ResearchPage
@@ -122,6 +127,10 @@ export default function ResearchLayoutPreview() {
           opacity={inOpacity}
           titleY={config.titleY}
           imageWidth={config.imageWidth}
+          renderFigure={(paper, eager) => (
+            <PaperMediaStack paper={paper} eager={eager} />
+          )}
+          figureCaption={null}
         />
       )}
     </main>
