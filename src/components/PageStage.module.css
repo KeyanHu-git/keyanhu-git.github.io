@@ -150,6 +150,12 @@
   }
 }
 
+@media (max-width: 767px) and (orientation: portrait) {
+  .body {
+    top: calc(var(--mobile-title-anchor-y) + 3.45rem);
+  }
+}
+
 @media (max-width: 879px) {
   .closing {
     left: 9%;

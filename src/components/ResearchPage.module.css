@@ -329,6 +329,16 @@
   }
 }
 
+@media (max-width: 767px) and (orientation: portrait) {
+  .subtitle {
+    top: calc(var(--mobile-title-anchor-y) + 3.45rem);
+  }
+
+  .paperViewport {
+    top: calc(var(--mobile-title-anchor-y) + 6.85rem);
+  }
+}
+
 @media (max-height: 500px) and (max-width: 950px) {
   .paperViewport {
     right: max(3.5rem, env(safe-area-inset-right));

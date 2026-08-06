@@ -33,6 +33,10 @@
   --dur-slower:  240ms;          /* spacing / size shifts */
   --ease-out:    ease;
 
+  /* Portrait phones use the title as a top chapter anchor. The clamp keeps
+     the optical centre clear of both compact and large-phone safe areas. */
+  --mobile-title-anchor-y: clamp(6.5rem, 14vh, 7.75rem);
+
   /* ===== Z layers ===== */
   --z-canvas: 1;          /* particle canvas + backdrop */
   --z-stage:  2;          /* PageStage HTML overlay */
