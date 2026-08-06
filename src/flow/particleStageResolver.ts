@@ -38,13 +38,19 @@ function anchorFor(
   if (id === 'about') {
     return { x: viewportWidth * 0.5, y: viewportHeight * 0.34 }
   }
-  if (portraitPhone) {
+  if (portraitPhone && (id === 'multimodal' || id === 'earth-observation')) {
     return {
       x: viewportWidth * 0.5,
       // Portrait phones read vertically: the direction title becomes the
       // first chapter marker, rather than occupying the middle of the stage.
       // This is the numeric counterpart of --mobile-title-anchor-y.
       y: Math.max(104, Math.min(viewportHeight * 0.14, 124)),
+    }
+  }
+  if (portraitPhone) {
+    return {
+      x: viewportWidth * 0.5,
+      y: viewportHeight * 0.33,
     }
   }
   if (compact) {

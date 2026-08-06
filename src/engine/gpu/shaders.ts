@@ -22,12 +22,13 @@ void main() {
 
 export const FS_PARTICLE = /* glsl */ `
 precision highp float;
+uniform float u_edge_power;
 varying vec4 v_color;
 void main() {
   vec2 c = gl_PointCoord - vec2(0.5);
   float d = length(c) * 2.0;
   if (d > 1.0) discard;
-  float alpha = pow(1.0 - d, 1.7);
+  float alpha = pow(1.0 - d, u_edge_power);
   gl_FragColor = vec4(v_color.rgb, v_color.a * alpha);
 }
 `

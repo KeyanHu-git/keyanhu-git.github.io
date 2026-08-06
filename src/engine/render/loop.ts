@@ -38,6 +38,7 @@ export interface RenderLoopGL {
   aColor: number
   uViewport: WebGLUniformLocation | null
   uDprP: WebGLUniformLocation | null
+  uEdgePower: WebGLUniformLocation | null
   aQuadFade: number
   uPrev: WebGLUniformLocation | null
   uFade: WebGLUniformLocation | null
@@ -926,6 +927,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     gl.vertexAttribPointer(glState.aColor, 4, gl.FLOAT, false, STRIDE * 4, 12)
     gl.uniform2f(glState.uViewport, viewport.W, viewport.H)
     gl.uniform1f(glState.uDprP, viewport.dpr)
+    // A tighter compact kernel prevents adjacent glyph particles from
+    // blending into a soft strip after feedback accumulation.
+    gl.uniform1f(glState.uEdgePower, compactViewport ? 2.15 : 1.7)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
     gl.drawArrays(gl.POINTS, 0, particles.length)

@@ -31,7 +31,11 @@ export function particleVisualScaleForViewport(width: number, height: number): n
 export function titleParticleScaleForViewport(width: number, height: number): number {
   const shortEdge = Math.max(1, Math.min(width, height))
   const progress = Math.max(0, Math.min(1, (shortEdge - 320) / 400))
-  return particleVisualScaleForViewport(width, height) * (0.60 + progress * 0.40)
+  const portraitPhone = width <= 767 && width <= height
+  const portraitRefinement = portraitPhone ? 0.90 : 1
+  return particleVisualScaleForViewport(width, height)
+    * (0.60 + progress * 0.40)
+    * portraitRefinement
 }
 
 /**

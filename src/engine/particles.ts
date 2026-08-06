@@ -30,8 +30,9 @@ function renderDprForViewport(width: number, height: number): number {
   const compact = Math.min(width, height) < 600
   const deviceDpr = window.devicePixelRatio || 1
   // A DPR-1 compact canvas turns sub-pixel particles into a visible lattice.
-  // Compact surfaces are cheap enough to supersample even on a DPR-1 display.
-  return compact ? 1.5 : Math.min(deviceDpr, 2)
+  // Supersample the compact field even inside the DPR-1 mobile lab, while a
+  // real DPR-2/3 phone is capped at 2x to protect frame time and FBO memory.
+  return compact ? Math.min(2, Math.max(deviceDpr, 1.75)) : Math.min(deviceDpr, 2)
 }
 
 export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
@@ -71,6 +72,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     aColor:      gl.getAttribLocation(progParticle, 'a_color'),
     uViewport:   gl.getUniformLocation(progParticle, 'u_viewport'),
     uDprP:       gl.getUniformLocation(progParticle, 'u_dpr'),
+    uEdgePower:  gl.getUniformLocation(progParticle, 'u_edge_power'),
     aQuadFade:   gl.getAttribLocation(progFade, 'a_pos'),
     uPrev:       gl.getUniformLocation(progFade, 'u_prev'),
     uFade:       gl.getUniformLocation(progFade, 'u_fade'),
@@ -104,6 +106,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   }
   canvas.width = viewport.pixW
   canvas.height = viewport.pixH
+  canvas.dataset.renderDpr = viewport.dpr.toFixed(2)
   canvas.style.width = viewport.W + 'px'
   canvas.style.height = viewport.H + 'px'
 
@@ -186,6 +189,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     viewport.pixH = pixH
     canvas.width = pixW
     canvas.height = pixH
+    canvas.dataset.renderDpr = nextDpr.toFixed(2)
     canvas.style.width = w + 'px'
     canvas.style.height = h + 'px'
 
