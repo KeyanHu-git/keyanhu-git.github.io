@@ -129,6 +129,9 @@ const IRIS = ["240,238,233", "217,119,87", "167,139,255", "83,168,255", "69,92,2
 const PARTICLE_COLOR_INDEX = new Map(IRIS.map((color, index) => [color, index]));
 const GLOBE_COLORS = ["240,238,233", "83,168,255", "167,139,255", "69,92,255", "217,119,87"];
 const GLOBE_COLOR_INDEX = new Map(GLOBE_COLORS.map((color, index) => [color, index]));
+const GAZE_HORIZONTAL_REACH = 0.1;
+const GAZE_VERTICAL_REACH = 0.07;
+const GAZE_RESPONSE_PER_MS = 0.00245;
 
 function seeded(seed: number) {
   let value = seed >>> 0;
@@ -144,6 +147,11 @@ function pick(rand: () => number, colors: string[]) {
 
 function clamp01(value: number) {
   return Math.max(0, Math.min(1, value));
+}
+
+function pointerAxis(position: number, center: number, extent: number) {
+  const availableDistance = position < center ? center : extent - center;
+  return Math.max(-1, Math.min(1, (position - center) / Math.max(1, availableDistance)));
 }
 
 function lerp(a: number, b: number, amount: number) {
@@ -420,7 +428,7 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
       introSettled: false,
       interiorReveal: 0,
       earthReveal: 0,
-      pupilOpacity: 1,
+      pupilOpacity: 0,
       pupilSoftStart: 0.72,
       pupilScale: 1,
       blinkClosure: 0,
@@ -1068,18 +1076,26 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
         ? (rawExitProgress > 0 ? 1 : 0)
         : smootherStep((rawExitProgress - 0.035) / 0.425);
       const blinkClosure = Math.max(entranceClosure, entranceMicroBlink, liveClosure, breathClosure, exitBlinkClosure, config.blinkPose);
+      const introSettled = entranceProgress >= 0.999;
       // The pupil is an optical veil, not a particle object. During the blink
       // it broadens and feathers into the site's black field before the main
       // title is released, so no solid disc or clipped capsule survives.
       const pupilRelease = reducedMotion
         ? (rawExitProgress > 0 ? 1 : 0)
         : smootherStep((rawExitProgress - 0.02) / 0.22);
-      const pupilOpacity = reducedMotion
+      // The pupil is not an independent object waiting behind the eyelids.
+      // It acquires optical depth only after the iris has begun resolving;
+      // otherwise the narrow opening clips a full-strength pupil into a black
+      // horizontal oval before there is an eye to contain it.
+      const pupilEntranceReveal = introSettled
+        ? 1
+        : smootherStep((entranceProgress - 0.48) / 0.22);
+      const pupilExitOpacity = reducedMotion
         ? (rawExitProgress > 0 ? 0 : 1)
         : 1 - smootherStep((rawExitProgress - 0.03) / 0.22);
+      const pupilOpacity = pupilEntranceReveal * pupilExitOpacity;
       writeBlinkGeometry(baseEyeShape, blinkClosure, animatedEyeShape);
       applyOcularBreathGeometry(animatedEyeShape, eyeW, eyeH, breathEnvelope, inhaleDrive, exhaleDrive, focusPulse, breathMotion, blinkClosure);
-      const introSettled = entranceProgress >= 0.999;
       const interiorReveal = introSettled ? 1 : smootherStep((entranceProgress - 0.38) / 0.42);
       const lidScale = 1 + breathMotion * (breathEnvelope * 0.0065 + inhaleDrive * 0.0016 - exhaleDrive * 0.0014);
       const irisScale = 1 + breathMotion * (-breathEnvelope * 0.0055 + exhaleDrive * 0.0018);
@@ -1087,7 +1103,7 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
       const muscleCycle = Math.max(0.62, 1 + breathMotion * (-0.16 + breathEnvelope * 0.18 + inhaleDrive * 0.12 + exhaleDrive * 0.08 + focusPulse * 0.05));
       const irisGlowCycle = 1 + breathMotion * (breathEnvelope * 0.05 + focusPulse * 0.035 - exhaleDrive * 0.025);
       const earthCycle = 1 + breathMotion * (-0.018 + breathEnvelope * 0.03 + focusPulse * 0.03 - exhaleDrive * 0.035);
-      const pointerEase = 1 - Math.exp(-Math.min(40, deltaMs) * 0.0018);
+      const pointerEase = 1 - Math.exp(-Math.min(40, deltaMs) * GAZE_RESPONSE_PER_MS);
       pointer.x += (pointer.targetX - pointer.x) * pointerEase;
       pointer.y += (pointer.targetY - pointer.y) * pointerEase;
 
@@ -1106,7 +1122,7 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
       renderFrame.earthReveal = earthReveal;
       renderFrame.pupilOpacity = pupilOpacity;
       renderFrame.pupilSoftStart = lerp(0.72, 0.18, pupilRelease);
-      renderFrame.pupilScale = 1 + pupilRelease * 0.12;
+      renderFrame.pupilScale = lerp(0.82, 1, pupilEntranceReveal) * (1 + pupilRelease * 0.12);
       renderFrame.blinkClosure = blinkClosure;
       renderFrame.lidScale = lidScale;
       renderFrame.irisScale = irisScale;
@@ -1169,9 +1185,11 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
     }
 
     function move(event: PointerEvent) {
-      const { cx: eyeCx, cy: eyeCy } = eyeLayoutForViewport(width, height);
-      pointer.targetX = Math.max(-5, Math.min(5, (event.clientX - eyeCx) / width * 11));
-      pointer.targetY = Math.max(-4, Math.min(4, (event.clientY - eyeCy) / height * 9));
+      const { cx: eyeCx, cy: eyeCy, eyeW } = eyeLayoutForViewport(width, height);
+      const eyeH = eyeW * 0.54;
+      const irisRadius = Math.min(eyeW * 0.205, eyeH * 0.43);
+      pointer.targetX = pointerAxis(event.clientX, eyeCx, width) * irisRadius * GAZE_HORIZONTAL_REACH;
+      pointer.targetY = pointerAxis(event.clientY, eyeCy, height) * irisRadius * GAZE_VERTICAL_REACH;
     }
 
     function visibilityChanged() {

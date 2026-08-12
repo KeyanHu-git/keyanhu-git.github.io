@@ -509,7 +509,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           : inFlight
             ? 0.86 + 0.14 * smoothstep(0.32, 1, stage.transition)
             : 1
-        const amp = 2.6 * settle * morphFlow
+        // A desktop-sized drift is almost a full Fraunces stroke on a phone.
+        // Keep the field alive, but preserve counters and serifs at small type.
+        const breathAmplitude = compactViewport ? 0.68 : 2.6
+        const amp = breathAmplitude * settle * morphFlow
         breathX = Math.sin(t * breathFx + breathPhase) * amp
         breathY = Math.cos(t * breathFy + breathPhase * 1.13) * amp
         atx += breathX
@@ -858,7 +861,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         // coloured grain collapses into a white slab. Pool identity, palette
         // and motion are unchanged.
         if (isTitle) {
-          alpha *= 0.58
+          alpha *= 0.48
         } else if (isButterfly) {
           alpha *= 0.82
         } else if (isNoise) {
@@ -929,7 +932,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     gl.uniform1f(glState.uDprP, viewport.dpr)
     // A tighter compact kernel prevents adjacent glyph particles from
     // blending into a soft strip after feedback accumulation.
-    gl.uniform1f(glState.uEdgePower, compactViewport ? 2.15 : 1.7)
+    gl.uniform1f(glState.uEdgePower, compactViewport ? 2.55 : 1.7)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
     gl.drawArrays(gl.POINTS, 0, particles.length)

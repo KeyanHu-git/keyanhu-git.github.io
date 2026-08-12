@@ -26,6 +26,9 @@ export interface TargetField {
   /** Visual material hint. The engine uses this only for rendering
    *  character (point size / trail decay), never for page identity. */
   kind?: 'text' | 'handoff'
+  /** Compact glyphs need even point coverage: random replacement leaves
+   *  bright clumps and empty counters once the title is scaled to a phone. */
+  assignment?: 'random' | 'stratified'
 }
 
 interface BuildOpts {
@@ -40,6 +43,8 @@ interface BuildOpts {
   density?: number
   /** max points returned (samples uniformly if exceeded) */
   maxPoints?: number
+  /** How title-pool particles should be distributed over the sampled mask. */
+  assignment?: 'random' | 'stratified'
   /** italic suffix appended after main (Fraunces italic of e.g. " Hu") */
   italicSuffix?: { text: string; font: string }
 }
@@ -150,6 +155,7 @@ export async function buildTargetField(opts: BuildOpts): Promise<TargetField> {
     width: cssW,
     height: cssH,
     glyphPixels: totalPairs,
-    kind: 'text'
+    kind: 'text',
+    assignment: opts.assignment ?? 'random'
   }
 }

@@ -92,9 +92,10 @@ export async function buildTitleTextField(
     maxWidth: Math.min(viewportWidth * 0.92, 1400),
     lineHeight: fontPx * 0.95,
     // Small type needs a finer target lattice, not a scaled-down copy of
-    // the desktop raster. The denser mobile field separates particles along
-    // the glyph contour and removes the soft, blocky edge seen at 360 px.
-    density: compact ? 0.95 : 0.6,
-    maxPoints: compact ? 3200 : 2400,
+    // the desktop raster. Even assignment then spends each particle on a
+    // different part of the glyph instead of creating additive white clumps.
+    density: compact ? 1.15 : 0.6,
+    maxPoints: compact ? 3600 : 2400,
+    assignment: compact ? 'stratified' : 'random',
   })
 }

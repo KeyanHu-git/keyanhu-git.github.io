@@ -117,6 +117,10 @@ const GLOBE_COLORS = [
   [217 / 255, 119 / 255, 87 / 255],
 ] as const;
 
+// The Earth is a reflection on the corneal surface, not part of the iris.
+// Keep its pointer parallax restrained while the pupil tracks more clearly.
+const EARTH_GAZE_PARALLAX = 0.14;
+
 const QUAD_VERTICES = new Float32Array([
   -0.5, -0.5,
   0.5, -0.5,
@@ -164,7 +168,6 @@ uniform vec2 u_twinkle;
 uniform vec2 u_flowSinCos;
 uniform float u_flowAmount;
 uniform float u_flowReverse;
-uniform float u_ambientPass;
 uniform float u_particleScale;
 
 out vec2 v_local;
@@ -248,9 +251,7 @@ void main() {
   // as display flicker. The slower, global ocular breath remains dominant.
   float twinkle = 0.94 + twinkleWave * 0.06;
   float layerGain = iris ? u_irisGlow : lid ? 1.18 : 1.0;
-  float normalReveal = lid ? 0.055 + formation * 0.945 : formation * u_interiorReveal;
-  float ambientReveal = (1.0 - formation) * (layer < 1.5 ? 0.024 : layer < 2.5 ? 0.036 : 0.03);
-  float revealGain = mix(normalReveal, ambientReveal, u_ambientPass);
+  float revealGain = lid ? 0.055 + formation * 0.945 : formation * u_interiorReveal;
   float blinkTension = lid ? 1.0 + articulatedBlink * 0.16 : 1.0;
   float flowLift = lid ? 1.0 + flowPulse * a_flow.w * u_flowAmount * (0.72 + articulatedBlink * 0.28) : 1.0;
   float opticalGain = 1.0 + (1.0 - u_particleScale) * 0.42;
@@ -675,7 +676,7 @@ export class EyeParticleRenderer {
     this.earthProgram = createProgram(gl, EARTH_VERTEX, EARTH_FRAGMENT);
     this.particleUniforms = getUniforms(gl, this.particleProgram, [
       "u_resolution", "u_center", "u_pointer", "u_irisR", "u_lidScale", "u_irisScale", "u_blinkClosure",
-      "u_entranceProgress", "u_introSettled", "u_interiorReveal", "u_brightness", "u_irisGlow", "u_shape", "u_drift", "u_twinkle", "u_flowSinCos", "u_flowAmount", "u_flowReverse", "u_ambientPass", "u_particleScale",
+      "u_entranceProgress", "u_introSettled", "u_interiorReveal", "u_brightness", "u_irisGlow", "u_shape", "u_drift", "u_twinkle", "u_flowSinCos", "u_flowAmount", "u_flowReverse", "u_particleScale",
     ]);
     this.apertureUniforms = getUniforms(gl, this.apertureProgram, ["u_resolution"]);
     this.radialUniforms = getUniforms(gl, this.radialProgram, ["u_resolution", "u_center", "u_radius", "u_color", "u_alpha", "u_softStart", "u_ringInner", "u_quadrant"]);
@@ -741,17 +742,11 @@ export class EyeParticleRenderer {
     gl.stencilMask(0xff);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
 
-    // Before the aperture exists on entrance, future iris/sclera particles
-    // share the latent muscle field. Do not replay this pass on exit: outside
-    // the closing stencil it reads as an unexplained oval ghost.
-    if (frame.entranceProgress < 0.82 && frame.exitProgress <= 0.001) {
-      gl.disable(gl.STENCIL_TEST);
-      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      this.prepareParticleProgram(frame, 1);
-      this.drawParticleGroup(this.interiorPoints, 0);
-      this.drawParticleGroup(this.interiorStreaks, 1);
-    }
-
+    // Interior matter belongs to the ocular aperture. Rendering its latent
+    // positions before the aperture exists turns the anisotropic sclera field
+    // into a decorative oval halo, especially after compact-screen sampling.
+    // Keep the gathering motion in the lids; reveal iris and sclera only
+    // through the opening that they anatomically occupy.
     this.writeApertureStencil(frame);
     gl.colorMask(true, true, true, true);
     gl.stencilMask(0x00);
@@ -760,7 +755,7 @@ export class EyeParticleRenderer {
     gl.enable(gl.STENCIL_TEST);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-    this.prepareParticleProgram(frame, 0);
+    this.prepareParticleProgram(frame);
     this.drawParticleGroup(this.interiorPoints, 0);
     this.drawParticleGroup(this.interiorStreaks, 1);
 
@@ -788,7 +783,7 @@ export class EyeParticleRenderer {
 
     gl.disable(gl.STENCIL_TEST);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    this.prepareParticleProgram(frame, 0);
+    this.prepareParticleProgram(frame);
     this.drawParticleGroup(this.lidPoints, 0);
     this.drawParticleGroup(this.lidStreaks, 1);
     gl.bindVertexArray(null);
@@ -911,7 +906,7 @@ export class EyeParticleRenderer {
     this.gl.deleteBuffer(group.buffer);
   }
 
-  private prepareParticleProgram(frame: EyeRenderFrame, ambientPass: number) {
+  private prepareParticleProgram(frame: EyeRenderFrame) {
     const gl = this.gl;
     const uniforms = this.particleUniforms;
     gl.useProgram(this.particleProgram);
@@ -933,7 +928,6 @@ export class EyeParticleRenderer {
     gl.uniform2f(uniforms.u_flowSinCos, Math.sin(flowTime), Math.cos(flowTime));
     gl.uniform1f(uniforms.u_flowAmount, frame.muscleFlow);
     gl.uniform1f(uniforms.u_flowReverse, frame.flowReverse);
-    gl.uniform1f(uniforms.u_ambientPass, ambientPass);
     gl.uniform1f(uniforms.u_particleScale, frame.particleScale);
   }
 
@@ -995,8 +989,8 @@ export class EyeParticleRenderer {
 
   private globeGeometry(frame: EyeRenderFrame) {
     const scale = frame.earthScale * frame.irisScale;
-    const centerX = frame.centerX + frame.eyeW * frame.earthX + frame.pointerX * 0.42;
-    const centerY = frame.centerY + frame.eyeH * frame.earthY + frame.pointerY * 0.42;
+    const centerX = frame.centerX + frame.eyeW * frame.earthX + frame.pointerX * EARTH_GAZE_PARALLAX;
+    const centerY = frame.centerY + frame.eyeH * frame.earthY + frame.pointerY * EARTH_GAZE_PARALLAX;
     const corneaBasis = writeCorneaBasis(frame, centerX, centerY, this.corneaBasis);
     return {
       centerX,
@@ -1121,14 +1115,13 @@ class CanvasEyeFallbackRenderer {
     context.lineCap = "round";
     context.globalCompositeOperation = "lighter";
 
-    if (frame.entranceProgress < 0.82 && frame.exitProgress <= 0.001) {
-      this.drawParticles(context, this.interior, frame, true);
-    }
-
+    // Match the GPU path: no unmasked preview of future interior particles.
+    // Their elongated latent distribution otherwise resolves as a false eye
+    // outline before the lids have formed.
     context.save();
     this.traceEye(context, frame.eye);
     context.clip();
-    this.drawParticles(context, this.interior, frame, false);
+    this.drawParticles(context, this.interior, frame);
 
     const pupilX = frame.centerX + frame.pointerX * (1 - frame.blinkClosure * 0.78);
     const pupilY = frame.centerY + frame.pointerY * (1 - frame.blinkClosure * 0.78) - frame.irisR * 0.075 * frame.blinkClosure;
@@ -1150,7 +1143,7 @@ class CanvasEyeFallbackRenderer {
     context.restore();
 
     context.globalCompositeOperation = "lighter";
-    this.drawParticles(context, this.lids, frame, false);
+    this.drawParticles(context, this.lids, frame);
     context.globalAlpha = 1;
     return true;
   }
@@ -1175,7 +1168,7 @@ class CanvasEyeFallbackRenderer {
     context.closePath();
   }
 
-  private drawParticles(context: CanvasRenderingContext2D, particles: EyeParticleInput[], frame: EyeRenderFrame, ambientPass: boolean) {
+  private drawParticles(context: CanvasRenderingContext2D, particles: EyeParticleInput[], frame: EyeRenderFrame) {
     let fillColor = "";
     let strokeColor = "";
     const flowTime = frame.time * 0.00102 * frame.flowSpeed;
@@ -1246,9 +1239,7 @@ class CanvasEyeFallbackRenderer {
       }
       const twinkle = 0.94 + Math.sin(frame.time * 0.00055 + dot.phase) * 0.06;
       const layerGain = iris ? frame.irisGlow : lid ? 1.18 : 1;
-      const normalReveal = lid ? 0.055 + formation * 0.945 : formation * frame.interiorReveal;
-      const ambientReveal = (1 - formation) * (dot.layer === "sclera" ? 0.024 : dot.layer === "iris" ? 0.036 : 0.03);
-      const revealGain = ambientPass ? ambientReveal : normalReveal;
+      const revealGain = lid ? 0.055 + formation * 0.945 : formation * frame.interiorReveal;
       const flowLift = lid ? 1 + flowPulse * (dot.flowGain ?? 0) * frame.muscleFlow * (0.72 + articulatedBlink * 0.28) : 1;
       const opticalGain = 1 + (1 - frame.particleScale) * 0.42;
       const alpha = Math.min(1, dot.alpha * frame.brightness * layerGain * twinkle * revealGain * (lid ? 1 + articulatedBlink * 0.16 : 1) * flowLift * opticalGain);
@@ -1287,8 +1278,8 @@ class CanvasEyeFallbackRenderer {
 
   private drawGlobe(context: CanvasRenderingContext2D, frame: EyeRenderFrame) {
     const scale = frame.earthScale * frame.irisScale;
-    const centerX = frame.centerX + frame.eyeW * frame.earthX + frame.pointerX * 0.42;
-    const centerY = frame.centerY + frame.eyeH * frame.earthY + frame.pointerY * 0.42;
+    const centerX = frame.centerX + frame.eyeW * frame.earthX + frame.pointerX * EARTH_GAZE_PARALLAX;
+    const centerY = frame.centerY + frame.eyeH * frame.earthY + frame.pointerY * EARTH_GAZE_PARALLAX;
     const radiusX = frame.eyeW * 0.53 * scale;
     const radiusY = frame.eyeW * 0.355 * scale;
     const corneaBasis = writeCorneaBasis(frame, centerX, centerY, this.corneaBasis);

@@ -11,6 +11,18 @@ import type { TransportSource } from '../transport/types'
 
 const TITLE_TRANSPORT_WINDOW = 32
 
+function targetPointIndex(
+  slot: number,
+  slotCount: number,
+  pointCount: number,
+  assignment: TargetField['assignment'],
+): number {
+  if (assignment !== 'stratified') return Math.floor(Math.random() * pointCount)
+  // A centred stratified sample covers the complete raster without random
+  // replacement. It also degrades evenly when particles outnumber targets.
+  return Math.min(pointCount - 1, Math.floor((slot + 0.5) * pointCount / Math.max(1, slotCount)))
+}
+
 /** Build the cached index list of title-pool particles. Run once at init. */
 export function buildTitleIdx(particles: Particle[]): Int32Array {
   let n = 0
@@ -33,7 +45,7 @@ export function assignFromRandom(
   const total = field.points.length / 2
   for (let k = 0; k < titleIdx.length; k++) {
     const i = titleIdx[k]
-    const idx = Math.floor(Math.random() * total) * 2
+    const idx = targetPointIndex(k, titleIdx.length, total, field.assignment) * 2
     particles[i].ltxFrom = field.points[idx]
     particles[i].ltyFrom = field.points[idx + 1]
   }
@@ -135,7 +147,7 @@ export function assignToOptimal(
   const toX = new Float32Array(num)
   const toY = new Float32Array(num)
   for (let i = 0; i < num; i++) {
-    const idx = Math.floor(Math.random() * total) * 2
+    const idx = targetPointIndex(i, num, total, field.assignment) * 2
     toX[i] = field.points[idx]
     toY[i] = field.points[idx + 1]
   }
