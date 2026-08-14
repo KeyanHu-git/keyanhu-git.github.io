@@ -19,7 +19,6 @@ export default function ResearchPage({
   renderFigure,
   figureCaption = 'representative figure',
 }: ResearchPageProps) {
-  const pageIndex = page.tocLabel.trim().split(/\s+/)[0]
   const layerStyle = {
     opacity,
     pointerEvents: opacity > 0.52 ? 'auto' : 'none',
@@ -50,7 +49,6 @@ export default function ResearchPage({
             <PaperRow
               key={paper.id}
               paper={paper}
-              number={`${pageIndex}.${index + 1}`}
               eager={index === 0}
               renderFigure={renderFigure}
               figureCaption={figureCaption}
@@ -64,21 +62,24 @@ export default function ResearchPage({
 
 function PaperRow({
   paper,
-  number,
   eager,
   renderFigure,
   figureCaption,
 }: {
   paper: WorkEntry
-  number: string
   eager: boolean
   renderFigure?: (paper: WorkEntry, eager: boolean) => ReactNode
   figureCaption: string | null
 }) {
+  const [year, month] = paper.published.split('-')
+
   return (
     <li className={styles.paperRow}>
       <div className={styles.paperCopy}>
-        <p className={styles.paperIndex}>{number}</p>
+        <time className={styles.paperDate} dateTime={paper.published}>
+          <span className={styles.dateFull}>{year}.{month}</span>
+          <span className={styles.dateCompact}>{year.slice(-2)}.{month}</span>
+        </time>
         <h2>{paper.title}</h2>
         <p className={styles.authors}>
           {paper.authors.map((author, index) => (

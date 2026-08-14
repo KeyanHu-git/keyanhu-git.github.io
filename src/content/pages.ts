@@ -12,6 +12,8 @@ export type PageId = 'home' | 'multimodal' | 'earth-observation' | 'about'
 export interface WorkEntry {
   id: string
   title: string
+  /** Month when the work first became publicly available. */
+  published: `${number}-${number}`
   authors: string[]
   venue: string
   role: string
@@ -62,8 +64,9 @@ export const PAGES: PageDef[] = [
       {
         id: 'idgbr',
         title: 'A Gift from the Integration of Discriminative and Diffusion-based Generative Learning: Boundary Refinement Remote Sensing Semantic Segmentation',
+        published: '2025-07',
         authors: ['Hao Wang', 'Keyan Hu', 'Xin Guo', 'Haifeng Li', 'Chao Tao'],
-        venue: 'IEEE TPAMI · 2026',
+        venue: 'IEEE TPAMI',
         role: 'second author',
         links: [
           { label: 'doi', href: 'https://doi.org/10.1109/TPAMI.2026.3654243' },
@@ -85,8 +88,9 @@ export const PAGES: PageDef[] = [
       {
         id: 'pscnet',
         title: 'Progressive Scale Convolutional Network for Spatio-Temporal Downscaling of Soil Moisture: A Case Study over the Tibetan Plateau',
+        published: '2025-10',
         authors: ['Ziyu Zhou', 'Keyan Hu', 'Ling Zhang', 'Zhaohui Xue', 'Yutian Fang', 'Yusha Zheng'],
-        venue: 'Journal of Hydrology · 2026',
+        venue: 'Journal of Hydrology',
         role: 'co-first author',
         links: [
           { label: 'doi', href: 'https://doi.org/10.1016/j.jhydrol.2026.135854' },
@@ -99,8 +103,9 @@ export const PAGES: PageDef[] = [
       {
         id: 'schanger',
         title: 'SChanger: Change Detection from a Semantic Change and Spatial Consistency Perspective',
+        published: '2025-03',
         authors: ['Ziyu Zhou', 'Keyan Hu', 'Yutian Fang', 'Xiaoping Rui'],
-        venue: 'IEEE J-STARS · 2025',
+        venue: 'IEEE J-STARS',
         role: 'second author',
         links: [
           { label: 'doi', href: 'https://doi.org/10.1109/JSTARS.2025.3555849' },
