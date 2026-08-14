@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { EyeParticleRenderer, type EyeRenderFrame } from "./EyeParticleRenderer";
 import { EARTH_COAST_COORDINATES, EARTH_GEOGRAPHY_MAX_DETAIL, EARTH_LAND_COORDINATES, EARTH_LIGHT_COORDINATES } from "./earthGeographyData";
 import { FINAL_EYE_ENTRANCE_SECONDS } from "../flow/finalSceneTiming";
+import { DEFAULT_DISSOLVE_DESIGN, type DissolveDesign } from "../flow/dissolveDesign";
 import { particleVisualScaleForViewport } from "../engine/core/constants";
 import "./ClosingEye.css";
 
@@ -344,9 +345,14 @@ function getEarthGeography() {
 type ClosingEyeProps = {
   exitProgress?: number;
   startSettled?: boolean;
+  dissolveDesign?: DissolveDesign;
 };
 
-export default function ClosingEye({ exitProgress = 0, startSettled = false }: ClosingEyeProps) {
+export default function ClosingEye({
+  exitProgress = 0,
+  startSettled = false,
+  dissolveDesign = DEFAULT_DISSOLVE_DESIGN,
+}: ClosingEyeProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererLabelRef = useRef<HTMLSpanElement>(null);
   const performanceRef = useRef<HTMLSpanElement>(null);
@@ -359,6 +365,7 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
   const entranceScrubRef = useRef(0);
   const lastEntranceProgressRef = useRef(0);
   const exitProgressRef = useRef(exitProgress);
+  const dissolveDesignRef = useRef(dissolveDesign);
   const configRef = useRef<Config>({ detail: 1, brightness: 1.15, breath: 1, breathDuration: 9.6, muscleFlow: 1, flowSpeed: 0.85, irisGlow: 1, earth: 1.55, globeSpeed: 1, earthX: -0.405, earthY: 0.54, earthScale: 1.05, earthLift: 1, earthGrain: 1, blinkPose: 0, blinkDuration: 0.68, entranceDuration: FINAL_EYE_ENTRANCE_SECONDS });
   const pausedRef = useRef(false);
   const blinkRequestRef = useRef(0);
@@ -400,6 +407,10 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
   useEffect(() => {
     exitProgressRef.current = clamp01(exitProgress);
   }, [exitProgress]);
+
+  useEffect(() => {
+    dissolveDesignRef.current = dissolveDesign;
+  }, [dissolveDesign]);
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -449,6 +460,7 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
       earthLift: 1,
       earthGrain: 1,
       particleScale: 1,
+      dissolveDesign,
     };
     let lidPoints: Dot[] = [];
     let interiorPoints: Dot[] = [];
@@ -472,6 +484,8 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
     let queuedBlinkAt = Number.POSITIVE_INFINITY;
     let nextBlinkAt = introStartedAt + configRef.current.entranceDuration * 1000 + 2400 + blinkRand() * 2200;
     let livingCycleStartedAt = Number.NaN;
+    let exitWasActive = false;
+    let exitClosureOrigin = 0;
 
     function rebuild() {
       const rand = seeded(40724);
@@ -990,7 +1004,10 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
       const exitAmount = reducedMotion
         ? (rawExitProgress > 0 ? 1 : 0)
         : smootherStep(rawExitProgress);
-      const entranceProgress = formationProgress * (1 - exitAmount);
+      // Exit is its own authored motion. Reversing entrance here made each
+      // anatomical layer cross its reveal threshold in a separate clump,
+      // which was the visible "stuck sheet" during the dissolve.
+      const entranceProgress = formationProgress;
       if (entranceProgress < 0.72) {
         livingCycleStartedAt = Number.NaN;
       } else if (!Number.isFinite(livingCycleStartedAt)) {
@@ -1038,6 +1055,7 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
         canvas.dataset.entranceProgress = entranceProgress.toFixed(3);
         canvas.dataset.earthReveal = earthReveal.toFixed(3);
         canvas.dataset.breathPhase = breathPhase.toFixed(3);
+        canvas.dataset.exitProgress = rawExitProgress.toFixed(3);
         lastStudioUpdateAt = time;
       }
 
@@ -1068,14 +1086,35 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
         : Math.sin(microBlinkPhase * Math.PI) * 0.16;
       const liveClosure = blinkPulse(time, blinkStartedAt, config.blinkDuration);
       const breathClosure = exhaleDrive * breathMotion * 0.018;
-      // 04 -> 01 is a deliberate blink, not the entrance animation played
-      // backwards. Closing early hides the optical surface before the title
-      // particles cross its footprint and avoids clipping the pupil into a
-      // conspicuous black bar.
-      const exitBlinkClosure = reducedMotion
+      const organicClosure = Math.max(
+        entranceClosure,
+        entranceMicroBlink,
+        liveClosure,
+        breathClosure,
+        config.blinkPose,
+      );
+      // A route can begin in the middle of an autonomous blink. Capture the
+      // exact current lid pose once and continue closing from there; taking
+      // max(liveBlink, routeBlink) let the live blink reopen while the route
+      // blink was still catching up, producing the click-time collision.
+      if (rawExitProgress > 0.0001) {
+        if (!exitWasActive) {
+          exitWasActive = true;
+          exitClosureOrigin = organicClosure;
+          blinkStartedAt = Number.NEGATIVE_INFINITY;
+          queuedBlinkAt = Number.POSITIVE_INFINITY;
+        }
+      } else {
+        exitWasActive = false;
+        exitClosureOrigin = organicClosure;
+      }
+      const exitCloseDrive = reducedMotion
         ? (rawExitProgress > 0 ? 1 : 0)
-        : smootherStep((rawExitProgress - 0.035) / 0.425);
-      const blinkClosure = Math.max(entranceClosure, entranceMicroBlink, liveClosure, breathClosure, exitBlinkClosure, config.blinkPose);
+        : smootherStep((rawExitProgress - 0.006) / 0.454);
+      const exitBlinkClosure = exitClosureOrigin + (1 - exitClosureOrigin) * exitCloseDrive;
+      const blinkClosure = exitWasActive
+        ? Math.max(exitBlinkClosure, config.blinkPose)
+        : organicClosure;
       const introSettled = entranceProgress >= 0.999;
       // The pupil is an optical veil, not a particle object. During the blink
       // it broadens and feathers into the site's black field before the main
@@ -1116,7 +1155,10 @@ export default function ClosingEye({ exitProgress = 0, startSettled = false }: C
       renderFrame.irisR = irisR;
       renderFrame.time = time;
       renderFrame.entranceProgress = entranceProgress;
-      renderFrame.exitProgress = rawExitProgress;
+      renderFrame.exitProgress = reducedMotion
+        ? (rawExitProgress > 0 ? 1 : 0)
+        : rawExitProgress;
+      renderFrame.dissolveDesign = dissolveDesignRef.current;
       renderFrame.introSettled = introSettled;
       renderFrame.interiorReveal = interiorReveal;
       renderFrame.earthReveal = earthReveal;

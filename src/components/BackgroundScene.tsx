@@ -7,6 +7,7 @@ import { pageController, type PageState } from '../flow/pageController'
 import { resolveParticleStage } from '../flow/particleStageResolver'
 import { PAGES, type PageId, type PageDef } from '../content/pages'
 import styles from './BackgroundScene.module.css'
+import type { DissolveDesign } from '../flow/dissolveDesign'
 
 /**
  * Owner of the particle engine.
@@ -66,6 +67,7 @@ export default function BackgroundScene({
   researchAnchorYRatio,
   researchTitleScale = 1,
   historyResetToken,
+  dissolveDesign,
 }: {
   entered?: boolean
   /** Optically lifts the two research-direction title fields. */
@@ -74,12 +76,15 @@ export default function BackgroundScene({
   researchTitleScale?: number
   /** DEV studio hook: clear feedback trails when a timeline moves backward. */
   historyResetToken?: number
+  /** DEV transition studio: compare authored 04 -> 01 material languages. */
+  dissolveDesign?: DissolveDesign
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const handleRef = useRef<ParticleHandle | null>(null)
   const fieldsRef = useRef<Map<PageId, TargetField>>(new Map())
   const entryProgressRef = useRef(entered ? 1 : 0)
   const refreshStageRef = useRef<(() => void) | null>(null)
+  const dissolveDesignRef = useRef(dissolveDesign)
   const entryRafRef = useRef(0)
   const researchAnchorYRatioRef = useRef(researchAnchorYRatio)
   const researchTitleScaleRef = useRef(
@@ -106,6 +111,7 @@ export default function BackgroundScene({
         viewportHeight: window.innerHeight,
         entryProgress: entryProgressRef.current,
         researchAnchorYRatio: researchAnchorYRatioRef.current,
+        dissolveDesign: dissolveDesignRef.current,
       }))
     }
 
@@ -212,6 +218,11 @@ export default function BackgroundScene({
     researchAnchorYRatioRef.current = researchAnchorYRatio
     refreshStageRef.current?.()
   }, [researchAnchorYRatio])
+
+  useEffect(() => {
+    dissolveDesignRef.current = dissolveDesign
+    refreshStageRef.current?.()
+  }, [dissolveDesign])
 
   useEffect(() => {
     if (historyResetToken === undefined) return
