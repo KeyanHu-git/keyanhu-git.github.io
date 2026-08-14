@@ -95,29 +95,34 @@
 .paperCopy {
   position: relative;
   min-width: 0;
-  padding-left: clamp(2.2rem, 4vw, 3.65rem);
+  padding-left: clamp(3.9rem, 4.8vw, 4.35rem);
   text-align: left;
 }
 
-.paperIndex {
+.paperDate {
   position: absolute;
   top: 0.18rem;
   left: 0;
   margin: 0;
   color: rgba(217, 119, 87, 0.62);
   font-family: var(--mono);
-  font-size: 0.58rem;
-  letter-spacing: 0.12em;
+  font-size: 0.54rem;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 
-.paperIndex::after {
+.paperDate::after {
   content: '';
   position: absolute;
-  top: 0.54rem;
-  left: calc(100% + 0.55rem);
-  width: 1rem;
+  top: 0.5rem;
+  left: calc(100% + 0.48rem);
+  width: 0.82rem;
   height: 1px;
   background: rgba(217, 119, 87, 0.48);
+}
+
+.dateCompact {
+  display: none;
 }
 
 .paperCopy h2 {
@@ -290,7 +295,15 @@
   }
 
   .paperCopy {
-    padding-left: 2.55rem;
+    padding-left: 3rem;
+  }
+
+  .dateFull {
+    display: none;
+  }
+
+  .dateCompact {
+    display: inline;
   }
 
   .paperCopy h2 {
@@ -356,6 +369,14 @@
 
   .paperCopy {
     padding-left: 3rem;
+  }
+
+  .dateFull {
+    display: none;
+  }
+
+  .dateCompact {
+    display: inline;
   }
 
   .paperCopy h2 {
