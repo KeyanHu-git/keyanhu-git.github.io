@@ -5,6 +5,7 @@
 // Add new pool-cross-cutting types here; pool-private types stay in their pool module.
 
 import type { TargetField } from '../textTargets'
+import type { DissolveDesign } from '../../flow/dissolveDesign'
 
 /**
  * Pool / Source taxonomy.
@@ -85,6 +86,8 @@ export interface ParticleStage {
   transition: number
   /** First-screen entry progress: 0 = butterfly foreground, title behind; 1 = title surfaced. */
   entryProgress: number
+  /** DEV studio override for the authored 04 -> 01 material language. */
+  dissolveDesign: DissolveDesign
 }
 
 export interface ParticleHandle {

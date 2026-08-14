@@ -321,21 +321,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       let eyeGatherT = 0
       if (inFlight) {
         if (eyeToHomeRoute) {
-          // The full-screen latent field is a passage, never a composition:
-          // particles keep travelling while their light dissolves, cross the
-          // widest point almost invisibly, then gather decisively into Home.
+          // One continuous travel parameter carries each particle all the
+          // way through the latent field. The old release/gather pair put a
+          // smoothstep on both sides of cloudCrossing, making velocity reach
+          // zero there and visibly restarting the whole sheet of particles.
           const releaseStart = 0.25 + p.startDelay * 0.20
-          const cloudCrossing = 0.62 + p.startDelay * 0.10
           const settleAt = 0.91 + p.startDelay * 0.12
-
-          if (stage.transition < cloudCrossing) {
-            eyeReleaseT = smoothstep(releaseStart, cloudCrossing, stage.transition)
-            pT = eyeReleaseT * 0.44
-          } else {
-            eyeReleaseT = 1
-            eyeGatherT = smoothstep(cloudCrossing, settleAt, stage.transition)
-            pT = 0.44 + eyeGatherT * 0.56
-          }
+          pT = smoothstep(releaseStart, settleAt, stage.transition)
+          eyeReleaseT = Math.min(1, pT * 2)
+          eyeGatherT = Math.max(0, (pT - 0.5) * 2)
         } else {
           const span = 1 - p.startDelay
           pT = Math.max(0, Math.min(1, (stage.transition - p.startDelay) / span))
@@ -426,32 +420,63 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
             // them into the Home glyphs.
             const cloudU = p.introX / Math.max(1, viewport.W)
             const cloudV = p.introY / Math.max(1, viewport.H)
-            const cloudX = viewport.W * (
+            const design = stage.dissolveDesign
+            const living = design === 'living-current'
+            const unweave = design === 'unweave'
+            const solar = design === 'solar-wind'
+            const afterimage = design === 'afterimage'
+            const band = Math.sin(p.hueSeed * Math.PI * 8 + p.introDepth * 2.7)
+            let cloudX = viewport.W * (
               0.50 + (cloudU - 0.50) * 0.90 +
               Math.sin(cloudU * 17.3 + p.hueSeed * 29.1) * 0.055
             ) + Math.sin(t * 0.32 + p.hueSeed * 41.0) * 12
-            const cloudY = viewport.H * (
+            let cloudY = viewport.H * (
               0.43 + (cloudV - 0.50) * 0.48 +
               Math.sin(cloudU * 12.6 + p.introDepth * 5.2) * 0.075
             ) + Math.cos(t * 0.27 + p.hueSeed * 37.0) * 10
 
-            if (eyeGatherT <= 0) {
-              const releaseT = eyeReleaseT
-              const dx = cloudX - atxFrom
-              const dy = cloudY - atyFrom
-              const invLength = 1 / Math.max(1, Math.hypot(dx, dy))
-              const curl = Math.sin(releaseT * Math.PI) * (p.hueSeed - 0.5) * 92
-              atx = atxFrom + dx * releaseT - dy * invLength * curl
-              aty = atyFrom + dy * releaseT + dx * invLength * curl
-            } else {
-              const gatherT = eyeGatherT
-              const dx = atxTo - cloudX
-              const dy = atyTo - cloudY
-              const invLength = 1 / Math.max(1, Math.hypot(dx, dy))
-              const curl = Math.sin(gatherT * Math.PI) * (p.hueSeed - 0.5) * 58
-              atx = cloudX + dx * gatherT - dy * invLength * curl
-              aty = cloudY + dy * gatherT + dx * invLength * curl
+            if (unweave || living) {
+              // Preserve short anatomical lanes before the wider current
+              // takes over. Neighbouring particles form filaments instead of
+              // receiving independent radial impulses.
+              cloudX = viewport.W * (0.44 + (cloudU - 0.5) * 0.68) + band * viewport.W * 0.055
+              cloudY = viewport.H * (0.42 + (cloudV - 0.5) * 0.30) + band * viewport.H * 0.085
             }
+            if (solar || living) {
+              const takeover = living ? smoothstep(0.26, 0.68, pT) : 1
+              const windX = viewport.W * (0.69 + cloudU * 0.30) + band * viewport.W * 0.07
+              const windY = viewport.H * (0.27 + cloudV * 0.32) + band * viewport.H * 0.10
+              cloudX += (windX - cloudX) * takeover
+              cloudY += (windY - cloudY) * takeover
+            } else if (afterimage) {
+              cloudX = viewport.W * (0.54 + (cloudU - 0.5) * 0.52) + band * viewport.W * 0.035
+              cloudY = viewport.H * (0.40 + (cloudV - 0.5) * 0.28) + band * viewport.H * 0.055
+            }
+
+            // A cubic with equal control points can pass through cloudX/Y at
+            // t=.5 while retaining a non-zero tangent there. That turns the
+            // ugly scatter plateau into one uninterrupted current from the
+            // corneal reservoir to the Home glyph.
+            const controlX = (cloudX - (atxFrom + atxTo) * 0.125) / 0.75
+            const controlY = (cloudY - (atyFrom + atyTo) * 0.125) / 0.75
+            const routeT = pT
+            const routeInv = 1 - routeT
+            const fromWeight = routeInv * routeInv * routeInv
+            const controlWeight = 3 * routeInv * routeT
+            const toWeight = routeT * routeT * routeT
+            atx = atxFrom * fromWeight
+              + controlX * controlWeight
+              + atxTo * toWeight
+            aty = atyFrom * fromWeight
+              + controlY * controlWeight
+              + atyTo * toWeight
+
+            const routeDx = atxTo - atxFrom
+            const routeDy = atyTo - atyFrom
+            const invLength = 1 / Math.max(1, Math.hypot(routeDx, routeDy))
+            const curl = Math.sin(routeT * Math.PI) * (p.hueSeed - 0.5) * 56
+            atx -= routeDy * invLength * curl
+            aty += routeDx * invLength * curl
           } else {
             atx = atxFrom + (atxTo - atxFrom) * pT
             aty = atyFrom + (atyTo - atyFrom) * pT
@@ -808,6 +833,22 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           const homeRelease = Math.max(disperseInk, gatherInk)
           alpha *= inFlight ? homeRelease : 0
           drawSize *= 0.54 + homeRelease * 0.46
+          if (inFlight && stage.dissolveDesign !== 'baseline') {
+            const releasePulse = Math.sin(Math.min(1, eyeReleaseT) * Math.PI)
+            const migration = smoothstep(0.10, 0.92, eyeReleaseT)
+            const cool = PALETTE[p.hueSeed > 0.62 ? 4 : 5]
+            const warm = PALETTE[p.hueSeed < 0.34 ? 0 : 3]
+            const target = p.hueSeed > 0.48 ? cool : warm
+            const colorMix = migration * (
+              stage.dissolveDesign === 'afterimage' ? 0.30
+                : stage.dissolveDesign === 'living-current' ? 0.22
+                  : 0.16
+            )
+            r += (target[0] - r) * colorMix
+            g += (target[1] - g) * colorMix
+            b += (target[2] - b) * colorMix
+            drawSize *= 1 + releasePulse * 0.20 - migration * 0.16
+          }
         }
       }
       if (intro.active) {

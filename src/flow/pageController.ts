@@ -35,18 +35,16 @@ const TRANSITION_MS_BASE = 1320
 export const LOOP_TRANSITION_MS = 3000
 const COMMIT_HOLD_MS = 720
 
-/** Authored 04 -> 01 eye timing. The blink completes at roughly its original
- * pace, then the remaining eye material dissolves completely while the title
- * particles travel outward; the quiet handoff contains no held eye remnant. */
+/** Authored 04 -> 01 eye timing.
+ *
+ * This used to be two easing segments joined at 50% eye progress. The first
+ * segment arrived with non-zero velocity while the second started at rest, so
+ * the eye visibly stopped for a frame band before scattering again. A single
+ * continuous curve keeps the same midpoint and almost the same duration while
+ * removing that hidden brake. */
 export function loopEyeExitProgress(routeProgress: number): number {
   const progress = Math.max(0, Math.min(1, routeProgress))
-  if (progress < 0.34) {
-    return progress / 0.34 * 0.50
-  }
-  if (progress < 0.64) {
-    return 0.50 + smoothstep01((progress - 0.34) / 0.30) * 0.50
-  }
-  return 1
+  return smoothstep01(progress / 0.68)
 }
 
 function smoothstep01(value: number): number {
@@ -158,6 +156,13 @@ export const pageController = {
     const s = store.getState()
     if (id === s.currentId && s.phase === 'idle') return false
     if (s.phase !== 'idle') {
+      // Repeated clicks on the active/pending chapter are idempotent. More
+      // importantly, the authored 04 -> 01 blink owns its whole gesture:
+      // queuing a TOC click during the eyelid closure used to fire a second
+      // transition immediately after Home landed, which looked like two
+      // animations fighting. Let the eye finish, then accept fresh input.
+      if (id === s.currentId || id === s.toId) return false
+      if (s.currentId === 'about' && s.toId === 'home') return false
       // queue the latest intent instead of dropping the click
       queuedId = id
       queuedSpeed = Math.max(0.7, Math.min(2.6, opts.speed ?? 1))

@@ -10,6 +10,11 @@ import {
 } from '../flow/pageController'
 import appStyles from '../App.module.css'
 import styles from './TransitionLab.module.css'
+import {
+  DEFAULT_DISSOLVE_DESIGN,
+  DISSOLVE_DESIGNS,
+  type DissolveDesign,
+} from '../flow/dissolveDesign'
 
 // Establish the inspected state before BackgroundScene and PageStage mount;
 // otherwise the lab paints one misleading Home frame on first load.
@@ -18,8 +23,8 @@ pageController.setLabTransition(0)
 function phaseAt(progress: number) {
   if (progress < 0.06) return 'gaze held'
   if (progress < 0.36) return 'blink / pupil release'
-  if (progress < 0.64) return 'dissolve in motion'
-  if (progress < 0.72) return 'quiet handoff'
+  if (progress < 0.68) return 'dissolve in motion'
+  if (progress < 0.74) return 'quiet handoff'
   if (progress < 0.93) return 'name gathers'
   return 'home resolves'
 }
@@ -28,6 +33,7 @@ export default function TransitionLab() {
   const [progress, setProgress] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [historyResetToken, setHistoryResetToken] = useState(0)
+  const [dissolveDesign, setDissolveDesign] = useState<DissolveDesign>(DEFAULT_DISSOLVE_DESIGN)
   const rafRef = useRef(0)
 
   useEffect(() => {
@@ -74,10 +80,27 @@ export default function TransitionLab() {
     setProgress(next)
   }
 
+  function selectDesign(next: DissolveDesign) {
+    stop()
+    setDissolveDesign(next)
+    setHistoryResetToken((value) => value + 1)
+  }
+
+  const selectedDesign = DISSOLVE_DESIGNS.find((design) => design.id === dissolveDesign)!
+
   return (
     <main className={styles.lab}>
-      <BackgroundScene entered historyResetToken={historyResetToken} />
-      <FinalEyeScene present exitProgress={loopEyeExitProgress(progress)} startSettled />
+      <BackgroundScene
+        entered
+        historyResetToken={historyResetToken}
+        dissolveDesign={dissolveDesign}
+      />
+      <FinalEyeScene
+        present
+        exitProgress={loopEyeExitProgress(progress)}
+        startSettled
+        dissolveDesign={dissolveDesign}
+      />
       <div className={`${appStyles.chrome} ${appStyles.chromeReady}`}>
         <PageStage />
         <TOC />
@@ -93,7 +116,19 @@ export default function TransitionLab() {
         </header>
         <div className={styles.readout}>
           <span>{phaseAt(progress)}</span>
-          <span>pupil veil → background → title field</span>
+          <span>{selectedDesign.note}</span>
+        </div>
+        <div className={styles.designs} role="group" aria-label="Dissolve design">
+          {DISSOLVE_DESIGNS.map((design) => (
+            <button
+              key={design.id}
+              type="button"
+              aria-pressed={design.id === dissolveDesign}
+              onClick={() => selectDesign(design.id)}
+            >
+              {design.label}
+            </button>
+          ))}
         </div>
         <input
           aria-label="Transition timeline"

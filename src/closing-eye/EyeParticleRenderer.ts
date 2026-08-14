@@ -1,3 +1,5 @@
+import type { DissolveDesign } from "../flow/dissolveDesign";
+
 export type EyeParticleInput = {
   x: number;
   y: number;
@@ -90,6 +92,7 @@ export type EyeRenderFrame = {
   earthLift: number;
   earthGrain: number;
   particleScale: number;
+  dissolveDesign: DissolveDesign;
 };
 
 type ParticleGroup = {
@@ -134,6 +137,16 @@ const PARTICLE_STRIDE = 28;
 const GLOBE_STRIDE = 12;
 const APERTURE_SAMPLES = 64;
 
+function dissolveDesignIndex(design: DissolveDesign): number {
+  switch (design) {
+    case "baseline": return 0;
+    case "unweave": return 1;
+    case "solar-wind": return 2;
+    case "afterimage": return 3;
+    default: return 4;
+  }
+}
+
 const PARTICLE_VERTEX = `#version 300 es
 precision highp float;
 
@@ -158,6 +171,7 @@ uniform float u_lidScale;
 uniform float u_irisScale;
 uniform float u_blinkClosure;
 uniform float u_entranceProgress;
+uniform float u_exitProgress;
 uniform float u_introSettled;
 uniform float u_interiorReveal;
 uniform float u_brightness;
@@ -169,6 +183,7 @@ uniform vec2 u_flowSinCos;
 uniform float u_flowAmount;
 uniform float u_flowReverse;
 uniform float u_particleScale;
+uniform float u_dissolveDesign;
 
 out vec2 v_local;
 out vec2 v_shape;
@@ -219,6 +234,86 @@ void main() {
     direction = a_openDirection;
   }
 
+  // Material studio: the blink stays constant while the release topology,
+  // optical migration and particle morphology can be compared in isolation.
+  float exitPhase = a_phase.z;
+  float mode = u_dissolveDesign;
+  bool baselineMode = mode < 0.5;
+  bool unweaveMode = mode > 0.5 && mode < 1.5;
+  bool solarMode = mode > 1.5 && mode < 2.5;
+  bool afterimageMode = mode > 2.5 && mode < 3.5;
+  bool livingMode = mode > 3.5;
+  float structuralAngle = lid
+    ? atan(a_flow.x, a_flow.y)
+    : atan(a_openPosition.y - u_center.y, a_openPosition.x - u_center.x);
+  float structuralPhase = fract(structuralAngle / 6.2831853 + 1.0);
+  float coherentPhase = mix(structuralPhase, exitPhase, lid ? 0.12 : 0.28);
+  float anatomyOrder = lid
+    ? (a_revealAt - 0.23) * 1.45 + a_blink.x * 0.52
+    : layer < 1.5 ? 0.34 + coherentPhase * 0.16
+    : layer < 2.5 ? coherentPhase * 0.18
+    : 0.08 + coherentPhase * 0.12;
+  float startBase = baselineMode ? (lid ? 0.28 : 0.10)
+    : lid ? 0.245
+    : layer > 2.5 ? 0.055
+    : layer > 1.5 ? 0.075
+    : 0.13;
+  float startSpread = baselineMode
+    ? exitPhase * (lid ? 0.12 : 0.08)
+    : afterimageMode
+      ? anatomyOrder * 0.20 + exitPhase * 0.04
+      : anatomyOrder * 0.24 + exitPhase * 0.035;
+  float exitMoveStart = startBase + startSpread;
+  float exitMove = smootherStep((u_exitProgress - exitMoveStart) / max(0.001, 0.94 - exitMoveStart));
+  vec2 tissueTangent = lid
+    ? direction
+    : normalize(direction * 0.28 + vec2(-direction.y, direction.x) * 0.96);
+  vec2 tissueNormal = vec2(direction.y, -direction.x);
+  float filamentSign = sin(coherentPhase * 6.2831853) > 0.0 ? 1.0 : -1.0;
+  vec2 unweaveSweep = tissueTangent * u_irisR * (0.72 + coherentPhase * 1.62)
+    + tissueNormal * u_irisR * filamentSign * (0.12 + a_phase.y * 0.18);
+  vec2 windDirection = normalize(vec2(1.0, -0.28));
+  vec2 windNormal = vec2(-windDirection.y, windDirection.x);
+  float windBand = sin(coherentPhase * 18.8496 + a_phase.x * 0.62);
+  vec2 solarSweep = windDirection * u_irisR * (1.75 + coherentPhase * 2.65)
+    + windNormal * u_irisR * (windBand * 0.62 + a_phase.y * 0.22);
+  vec2 baselineSweep = vec2(
+    (exitPhase - 0.38) * u_irisR * 1.75 + a_phase.y * u_irisR * 0.38,
+    (a_phase.x * 0.72 - 0.15 - (exitPhase - 0.5) * 0.22) * u_irisR
+  );
+  float windTakeover = smootherStep((u_exitProgress - 0.48) / 0.28);
+  vec2 livingSweep = mix(unweaveSweep, solarSweep, windTakeover);
+  vec2 designedSweep = baselineMode ? baselineSweep
+    : unweaveMode ? unweaveSweep
+    : solarMode ? solarSweep
+    : afterimageMode ? mix(unweaveSweep * 0.48, solarSweep * 0.62, windTakeover)
+    : livingSweep;
+  float latentMemory = baselineMode ? 1.0
+    : unweaveMode ? 0.18
+    : solarMode ? 0.32
+    : afterimageMode ? 0.24
+    : 0.25;
+  vec2 releaseAnchor = mix(a_openPosition, a_latentPosition, latentMemory);
+  vec2 exitTarget = releaseAnchor + designedSweep;
+  vec2 exitVector = exitTarget - basePosition;
+  vec2 exitDirection = exitVector / max(0.001, length(exitVector));
+  vec2 blendedDirection = mix(direction, exitDirection, exitMove * 0.78);
+  direction = blendedDirection / max(0.001, length(blendedDirection));
+  basePosition = mix(basePosition, exitTarget, exitMove);
+  float exitFadeStart = baselineMode
+    ? (lid ? 0.36 : 0.08) + exitPhase * (lid ? 0.12 : 0.06)
+    : afterimageMode
+      ? (lid ? 0.53 : 0.19) + anatomyOrder * 0.16
+      : (lid ? 0.46 : 0.15) + anatomyOrder * 0.20;
+  float exitVisibility = 1.0 - smootherStep(
+    (u_exitProgress - exitFadeStart) / max(0.001, 1.0 - exitFadeStart)
+  );
+  float energyCarrier = smootherStep((baseAlpha - 0.50) / 0.40)
+    * smootherStep((a_phase.z - 0.42) / 0.48);
+  float energyBloom = baselineMode ? 0.0
+    : sin(smootherStep((u_exitProgress - exitMoveStart) / 0.16) * 3.14159265)
+      * (afterimageMode ? 0.10 : 0.16) * mix(0.18, 1.0, energyCarrier);
+
   float latentAmount = 1.0 - formation;
   vec2 latentOrbit = vec2(
     u_drift.x * a_phase.y + u_drift.y * a_phase.x,
@@ -255,27 +350,37 @@ void main() {
   float blinkTension = lid ? 1.0 + articulatedBlink * 0.16 : 1.0;
   float flowLift = lid ? 1.0 + flowPulse * a_flow.w * u_flowAmount * (0.72 + articulatedBlink * 0.28) : 1.0;
   float opticalGain = 1.0 + (1.0 - u_particleScale) * 0.42;
-  v_alpha = min(1.0, baseAlpha * u_brightness * layerGain * twinkle * revealGain * blinkTension * flowLift * opticalGain);
-  v_color = a_color;
+  v_alpha = min(1.0, baseAlpha * u_brightness * layerGain * twinkle * revealGain * blinkTension * flowLift * opticalGain) * exitVisibility * (1.0 + energyBloom * 0.42);
+  vec3 warmMemory = vec3(217.0, 119.0, 87.0) / 255.0;
+  vec3 coolMemory = vec3(112.0, 137.0, 255.0) / 255.0;
+  float chromaTravel = smootherStep((u_exitProgress - exitMoveStart) / max(0.001, 0.86 - exitMoveStart));
+  vec3 migrationColor = mix(warmMemory, coolMemory, smootherStep((coherentPhase - 0.20) / 0.68));
+  float colorAmount = baselineMode ? 0.0 : chromaTravel * (
+    afterimageMode ? 0.44 : livingMode ? 0.34 : solarMode ? 0.28 : 0.22
+  );
+  v_color = mix(a_color, migrationColor, colorAmount);
 
   // Uniform geometric shrinking exposes the sampling lattice on a compact
   // display. Keep a deterministic minority of bright grains near full size,
   // while shortening ordinary streaks so the field stays stellar, not woven.
   float sparkle = smootherStep((baseAlpha - 0.48) / 0.42) * smootherStep((a_phase.z - 0.70) / 0.28);
-  float pointScale = mix(u_particleScale, 1.0, sparkle);
+  float materialSparkle = max(sparkle, energyCarrier * (baselineMode ? 0.0 : 0.82));
+  float pointScale = mix(u_particleScale, 1.0, materialSparkle);
   float streakWidthScale = mix(u_particleScale, 1.0, sparkle * 0.72);
   float baseLengthScale = u_particleScale - (1.0 - u_particleScale) * 0.12;
   float brightLengthScale = min(1.0, u_particleScale + 0.08);
   float streakLengthScale = mix(baseLengthScale, brightLengthScale, sparkle);
   vec2 offset;
   if (u_shape < 0.5) {
-    float radius = max(0.26 * pointScale, sizeValue * 0.53 * pointScale);
+    float radius = max(0.26 * pointScale, sizeValue * 0.53 * pointScale) * (1.0 + energyBloom - exitMove * (baselineMode ? 0.18 : 0.46));
     offset = a_corner * radius * 2.0;
     v_local = a_corner * 2.0;
     v_shape = vec2(0.0);
   } else {
-    float renderedLength = lengthValue * (layer > 1.5 && layer < 2.5 ? 1.0 + u_irisGlow * 0.08 : 1.0) * (0.68 + formation * 0.32) * streakLengthScale;
-    float renderedWidth = max(0.42 * streakWidthScale, sizeValue * 0.66 * streakWidthScale);
+    float filamentStretch = baselineMode ? 0.55 : unweaveMode ? 1.55 : solarMode ? 1.18 : afterimageMode ? 0.94 : 1.72;
+    float renderedLength = lengthValue * (layer > 1.5 && layer < 2.5 ? 1.0 + u_irisGlow * 0.08 : 1.0) * (0.68 + formation * 0.32) * streakLengthScale * (1.0 + exitMove * filamentStretch);
+    float materialWidth = baselineMode ? 1.0 : mix(0.82, 1.0, energyCarrier);
+    float renderedWidth = max(0.34 * streakWidthScale, sizeValue * 0.66 * streakWidthScale) * materialWidth;
     vec2 normal = vec2(-direction.y, direction.x);
     float totalLength = renderedLength + renderedWidth;
     offset = direction * a_corner.x * totalLength + normal * a_corner.y * renderedWidth;
@@ -676,7 +781,7 @@ export class EyeParticleRenderer {
     this.earthProgram = createProgram(gl, EARTH_VERTEX, EARTH_FRAGMENT);
     this.particleUniforms = getUniforms(gl, this.particleProgram, [
       "u_resolution", "u_center", "u_pointer", "u_irisR", "u_lidScale", "u_irisScale", "u_blinkClosure",
-      "u_entranceProgress", "u_introSettled", "u_interiorReveal", "u_brightness", "u_irisGlow", "u_shape", "u_drift", "u_twinkle", "u_flowSinCos", "u_flowAmount", "u_flowReverse", "u_particleScale",
+      "u_entranceProgress", "u_exitProgress", "u_introSettled", "u_interiorReveal", "u_brightness", "u_irisGlow", "u_shape", "u_drift", "u_twinkle", "u_flowSinCos", "u_flowAmount", "u_flowReverse", "u_particleScale", "u_dissolveDesign",
     ]);
     this.apertureUniforms = getUniforms(gl, this.apertureProgram, ["u_resolution"]);
     this.radialUniforms = getUniforms(gl, this.radialProgram, ["u_resolution", "u_center", "u_radius", "u_color", "u_alpha", "u_softStart", "u_ringInner", "u_quadrant"]);
@@ -918,6 +1023,7 @@ export class EyeParticleRenderer {
     gl.uniform1f(uniforms.u_irisScale, frame.irisScale);
     gl.uniform1f(uniforms.u_blinkClosure, frame.blinkClosure);
     gl.uniform1f(uniforms.u_entranceProgress, frame.entranceProgress);
+    gl.uniform1f(uniforms.u_exitProgress, frame.exitProgress);
     gl.uniform1f(uniforms.u_introSettled, frame.introSettled ? 1 : 0);
     gl.uniform1f(uniforms.u_interiorReveal, frame.interiorReveal);
     gl.uniform1f(uniforms.u_brightness, frame.brightness);
@@ -929,6 +1035,7 @@ export class EyeParticleRenderer {
     gl.uniform1f(uniforms.u_flowAmount, frame.muscleFlow);
     gl.uniform1f(uniforms.u_flowReverse, frame.flowReverse);
     gl.uniform1f(uniforms.u_particleScale, frame.particleScale);
+    gl.uniform1f(uniforms.u_dissolveDesign, dissolveDesignIndex(frame.dissolveDesign));
   }
 
   private drawParticleGroup(group: ParticleGroup | null, shape: number) {
@@ -1044,6 +1151,26 @@ const PARTICLE_COLOR_CSS = [
   "rgb(69,92,255)",
   "rgb(207,84,255)",
 ];
+
+function migratedParticleColor(
+  colorIndex: number,
+  phase: number,
+  exitProgress: number,
+  moveStart: number,
+  amount: number,
+) {
+  const source = PARTICLE_COLORS[colorIndex] ?? PARTICLE_COLORS[0];
+  const warm = [217 / 255, 119 / 255, 87 / 255] as const;
+  const cool = [112 / 255, 137 / 255, 1] as const;
+  const coolMix = smoothUnit((phase - 0.2) / 0.68);
+  const target = [
+    mixNumber(warm[0], cool[0], coolMix),
+    mixNumber(warm[1], cool[1], coolMix),
+    mixNumber(warm[2], cool[2], coolMix),
+  ];
+  const travel = smoothUnit((exitProgress - moveStart) / Math.max(0.001, 0.86 - moveStart)) * amount;
+  return `rgb(${Math.round(mixNumber(source[0], target[0], travel) * 255)},${Math.round(mixNumber(source[1], target[1], travel) * 255)},${Math.round(mixNumber(source[2], target[2], travel) * 255)})`;
+}
 
 const GLOBE_COLOR_CSS = [
   "rgb(240,238,233)",
@@ -1217,6 +1344,105 @@ class CanvasEyeFallbackRenderer {
         baseY = mixNumber(focusedY, dot.y, formation);
       }
 
+      const phaseUnit = dot.phase / (Math.PI * 2);
+      const baselineMode = frame.dissolveDesign === "baseline";
+      const unweaveMode = frame.dissolveDesign === "unweave";
+      const solarMode = frame.dissolveDesign === "solar-wind";
+      const afterimageMode = frame.dissolveDesign === "afterimage";
+      const livingMode = frame.dissolveDesign === "living-current";
+      const rawStructuralAngle = lid
+        ? Math.atan2(dot.sinFlowPhase ?? 0, dot.cosFlowPhase ?? 1)
+        : Math.atan2(dot.y - frame.centerY, dot.x - frame.centerX);
+      const structuralPhase = ((rawStructuralAngle / (Math.PI * 2)) % 1 + 1) % 1;
+      const coherentPhase = mixNumber(structuralPhase, phaseUnit, lid ? 0.12 : 0.28);
+      const anatomyOrder = lid
+        ? ((dot.revealAt ?? 0.31) - 0.23) * 1.45 + (dot.blinkDelay ?? 0) * 0.52
+        : dot.layer === "sclera" ? 0.34 + coherentPhase * 0.16
+        : dot.layer === "iris" ? coherentPhase * 0.18
+        : 0.08 + coherentPhase * 0.12;
+      const startSpread = baselineMode
+        ? phaseUnit * (lid ? 0.12 : 0.08)
+        : afterimageMode
+          ? anatomyOrder * 0.20 + phaseUnit * 0.04
+          : anatomyOrder * 0.24 + phaseUnit * 0.035;
+      const exitMoveBase = baselineMode ? (lid ? 0.28 : 0.1)
+        : lid ? 0.245
+        : dot.layer === "galaxy" ? 0.055
+        : dot.layer === "iris" ? 0.075
+        : 0.13;
+      const exitMoveStart = exitMoveBase + startSpread;
+      const exitMove = smoothUnit((frame.exitProgress - exitMoveStart) / Math.max(0.001, 0.94 - exitMoveStart));
+      const normalX = directionY;
+      const normalY = -directionX;
+      const tissueTangentX = lid ? directionX : directionX * 0.28 - directionY * 0.96;
+      const tissueTangentY = lid ? directionY : directionY * 0.28 + directionX * 0.96;
+      const tissueTangentLength = Math.max(0.001, Math.hypot(tissueTangentX, tissueTangentY));
+      const filamentSign = Math.sin(coherentPhase * Math.PI * 2) > 0 ? 1 : -1;
+      const unweaveSweepX = tissueTangentX / tissueTangentLength * frame.irisR * (0.72 + coherentPhase * 1.62)
+        + normalX * frame.irisR * filamentSign * (0.12 + (dot.cosPhase ?? 1) * 0.18);
+      const unweaveSweepY = tissueTangentY / tissueTangentLength * frame.irisR * (0.72 + coherentPhase * 1.62)
+        + normalY * frame.irisR * filamentSign * (0.12 + (dot.cosPhase ?? 1) * 0.18);
+      const windX = 0.9635;
+      const windY = -0.2698;
+      const windNormalX = -windY;
+      const windNormalY = windX;
+      const windBand = Math.sin(coherentPhase * Math.PI * 6 + (dot.sinPhase ?? 0) * 0.62);
+      const solarSweepX = windX * frame.irisR * (1.75 + coherentPhase * 2.65)
+        + windNormalX * frame.irisR * (windBand * 0.62 + (dot.cosPhase ?? 1) * 0.22);
+      const solarSweepY = windY * frame.irisR * (1.75 + coherentPhase * 2.65)
+        + windNormalY * frame.irisR * (windBand * 0.62 + (dot.cosPhase ?? 1) * 0.22);
+      const baselineSweepX = (phaseUnit - 0.38) * frame.irisR * 1.75
+        + (dot.cosPhase ?? 1) * frame.irisR * 0.38;
+      const baselineSweepY = ((dot.sinPhase ?? 0) * 0.72 - 0.15 - (phaseUnit - 0.5) * 0.22) * frame.irisR;
+      const windTakeover = smoothUnit((frame.exitProgress - 0.48) / 0.28);
+      let designedSweepX = baselineSweepX;
+      let designedSweepY = baselineSweepY;
+      if (unweaveMode) {
+        designedSweepX = unweaveSweepX;
+        designedSweepY = unweaveSweepY;
+      } else if (solarMode) {
+        designedSweepX = solarSweepX;
+        designedSweepY = solarSweepY;
+      } else if (afterimageMode) {
+        designedSweepX = mixNumber(unweaveSweepX * 0.48, solarSweepX * 0.62, windTakeover);
+        designedSweepY = mixNumber(unweaveSweepY * 0.48, solarSweepY * 0.62, windTakeover);
+      } else if (livingMode) {
+        designedSweepX = mixNumber(unweaveSweepX, solarSweepX, windTakeover);
+        designedSweepY = mixNumber(unweaveSweepY, solarSweepY, windTakeover);
+      }
+      const latentMemory = baselineMode ? 1
+        : unweaveMode ? 0.18
+        : solarMode ? 0.32
+        : afterimageMode ? 0.24
+        : 0.25;
+      const releaseAnchorX = mixNumber(dot.x, dot.latentX ?? dot.x, latentMemory);
+      const releaseAnchorY = mixNumber(dot.y, dot.latentY ?? dot.y, latentMemory);
+      const exitTargetX = releaseAnchorX + designedSweepX;
+      const exitTargetY = releaseAnchorY + designedSweepY;
+      const exitVectorX = exitTargetX - baseX;
+      const exitVectorY = exitTargetY - baseY;
+      const exitVectorLength = Math.max(0.001, Math.hypot(exitVectorX, exitVectorY));
+      const blendedDirectionX = mixNumber(directionX, exitVectorX / exitVectorLength, exitMove * 0.78);
+      const blendedDirectionY = mixNumber(directionY, exitVectorY / exitVectorLength, exitMove * 0.78);
+      const blendedDirectionLength = Math.max(0.001, Math.hypot(blendedDirectionX, blendedDirectionY));
+      directionX = blendedDirectionX / blendedDirectionLength;
+      directionY = blendedDirectionY / blendedDirectionLength;
+      baseX = mixNumber(baseX, exitTargetX, exitMove);
+      baseY = mixNumber(baseY, exitTargetY, exitMove);
+      const exitFadeStart = baselineMode
+        ? (lid ? 0.36 : 0.08) + phaseUnit * (lid ? 0.12 : 0.06)
+        : afterimageMode
+          ? (lid ? 0.53 : 0.19) + anatomyOrder * 0.16
+          : (lid ? 0.46 : 0.15) + anatomyOrder * 0.20;
+      const exitVisibility = 1 - smoothUnit(
+        (frame.exitProgress - exitFadeStart) / Math.max(0.001, 1 - exitFadeStart),
+      );
+      const energyCarrier = smoothUnit((dot.alpha - 0.5) / 0.4)
+        * smoothUnit((phaseUnit - 0.42) / 0.48);
+      const energyBloom = baselineMode ? 0 : Math.sin(
+        smoothUnit((frame.exitProgress - exitMoveStart) / 0.16) * Math.PI,
+      ) * (afterimageMode ? 0.10 : 0.16) * mixNumber(0.18, 1, energyCarrier);
+
       const latentAmount = 1 - formation;
       const orbitGain = latentAmount * mixNumber(7.5, 2.2, observationFocus);
       baseX += (Math.sin(frame.time * 0.00028) * (dot.cosPhase ?? 1) + Math.cos(frame.time * 0.00028) * (dot.sinPhase ?? 0)) * orbitGain;
@@ -1242,12 +1468,21 @@ class CanvasEyeFallbackRenderer {
       const revealGain = lid ? 0.055 + formation * 0.945 : formation * frame.interiorReveal;
       const flowLift = lid ? 1 + flowPulse * (dot.flowGain ?? 0) * frame.muscleFlow * (0.72 + articulatedBlink * 0.28) : 1;
       const opticalGain = 1 + (1 - frame.particleScale) * 0.42;
-      const alpha = Math.min(1, dot.alpha * frame.brightness * layerGain * twinkle * revealGain * (lid ? 1 + articulatedBlink * 0.16 : 1) * flowLift * opticalGain);
+      const alpha = Math.min(1, dot.alpha * frame.brightness * layerGain * twinkle * revealGain * (lid ? 1 + articulatedBlink * 0.16 : 1) * flowLift * opticalGain) * exitVisibility * (1 + energyBloom * 0.42);
       if (alpha <= 0.001) continue;
-      const color = PARTICLE_COLOR_CSS[dot.colorIndex ?? 0] ?? PARTICLE_COLOR_CSS[0];
-      const phaseUnit = dot.phase / (Math.PI * 2);
+      const colorIndex = dot.colorIndex ?? 0;
+      const color = baselineMode
+        ? (PARTICLE_COLOR_CSS[colorIndex] ?? PARTICLE_COLOR_CSS[0])
+        : migratedParticleColor(
+          colorIndex,
+          coherentPhase,
+          frame.exitProgress,
+          exitMoveStart,
+          afterimageMode ? 0.44 : livingMode ? 0.34 : solarMode ? 0.28 : 0.22,
+        );
       const sparkle = smoothUnit((dot.alpha - 0.48) / 0.42) * smoothUnit((phaseUnit - 0.7) / 0.28);
-      const pointScale = mixNumber(frame.particleScale, 1, sparkle);
+      const materialSparkle = Math.max(sparkle, energyCarrier * (baselineMode ? 0 : 0.82));
+      const pointScale = mixNumber(frame.particleScale, 1, materialSparkle);
       const streakWidthScale = mixNumber(frame.particleScale, 1, sparkle * 0.72);
       const baseLengthScale = frame.particleScale - (1 - frame.particleScale) * 0.12;
       const brightLengthScale = Math.min(1, frame.particleScale + 0.08);
@@ -1259,15 +1494,17 @@ class CanvasEyeFallbackRenderer {
           context.fillStyle = color;
         }
         context.beginPath();
-        context.arc(x, y, Math.max(0.26 * pointScale, dot.size * 0.53 * pointScale), 0, Math.PI * 2);
+        context.arc(x, y, Math.max(0.26 * pointScale, dot.size * 0.53 * pointScale) * (1 + energyBloom - exitMove * (baselineMode ? 0.18 : 0.46)), 0, Math.PI * 2);
         context.fill();
       } else {
         if (strokeColor !== color) {
           strokeColor = color;
           context.strokeStyle = color;
         }
-        const length = dot.length * (dot.layer === "iris" ? 1 + frame.irisGlow * 0.08 : 1) * (0.68 + formation * 0.32) * streakLengthScale;
-        context.lineWidth = Math.max(0.42 * streakWidthScale, dot.size * 0.66 * streakWidthScale);
+        const filamentStretch = baselineMode ? 0.55 : unweaveMode ? 1.55 : solarMode ? 1.18 : afterimageMode ? 0.94 : 1.72;
+        const length = dot.length * (dot.layer === "iris" ? 1 + frame.irisGlow * 0.08 : 1) * (0.68 + formation * 0.32) * streakLengthScale * (1 + exitMove * filamentStretch);
+        const materialWidth = baselineMode ? 1 : mixNumber(0.82, 1, energyCarrier);
+        context.lineWidth = Math.max(0.34 * streakWidthScale, dot.size * 0.66 * streakWidthScale) * materialWidth;
         context.beginPath();
         context.moveTo(x - directionX * length * 0.5, y - directionY * length * 0.5);
         context.lineTo(x + directionX * length * 0.5, y + directionY * length * 0.5);
