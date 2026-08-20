@@ -10,6 +10,7 @@ import {
 } from '../flow/pageController'
 import {
   FINAL_EYE_ENTRANCE_MS,
+  WIND_DISSOLVE_END,
   WIND_ENTRY_TOTAL_MS,
   WIND_EYE_START,
 } from '../flow/finalSceneTiming'
@@ -58,8 +59,8 @@ function entryPhaseAt(progress: number) {
 function windPhaseAt(progress: number) {
   if (progress < 0.052) return 'word held'
   if (progress < 0.14) return 'wind catches the edges'
-  if (progress < 0.24) return 'per-particle erosion'
-  if (progress < WIND_EYE_START) return 'field fully clears'
+  if (progress < WIND_EYE_START) return 'per-particle erosion'
+  if (progress < WIND_DISSOLVE_END) return 'residual current / original eye entrance'
   if (progress < 0.99) return 'original eye entrance'
   return 'living gaze'
 }
@@ -246,8 +247,8 @@ export default function TransitionLab() {
               <button type="button" onClick={() => scrub(0)}>word</button>
               <button type="button" onClick={() => scrub(0.12)}>wind</button>
               <button type="button" onClick={() => scrub(0.22)}>vanish</button>
-              <button type="button" onClick={() => scrub(WIND_EYE_START - 0.008)}>silence</button>
-              <button type="button" onClick={() => scrub(0.64)}>eye</button>
+              <button type="button" onClick={() => scrub(WIND_EYE_START)}>eye</button>
+              <button type="button" onClick={() => scrub(WIND_DISSOLVE_END - 0.008)}>residue</button>
             </>
           ) : (
             <>

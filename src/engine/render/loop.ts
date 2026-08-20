@@ -28,6 +28,7 @@ import { createWingWakeContext, sampleWingWake, type WingWakeSample } from './wi
 import { introProgress, sampleIntroWeights, smoothstep } from '../intro/timeline'
 import {
   FINAL_BUTTERFLY_DISSOLVE_MS,
+  WIND_DISSOLVE_END,
   WIND_EYE_START,
 } from '../../flow/finalSceneTiming'
 
@@ -352,14 +353,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
             releaseStart = 0.025 + structuralHold
             settleAt = 0.93 + p.startDelay * 0.12
           } else if (eyeEntryDesign === 'wind-dissolve') {
-            // Author the particle erosion inside the dedicated 2.5 s wind
-            // segment rather than against the combined wind + eye clock. The
-            // leading edge moves first, while the last material keeps losing
-            // size and light until shortly before the eye is allowed to enter.
-            releaseStart = WIND_EYE_START * (
+            // The original eye cue remains fixed at 1.5 s. Wind erosion owns
+            // a longer 2.5 s material clock: by the eye cue the glyph has
+            // already lost its identity, leaving only small, dim dust that
+            // finishes travelling without postponing or masking the eye.
+            releaseStart = WIND_DISSOLVE_END * (
               0.08 + p.hueSeed * 0.10 + p.startDelay * 0.055
             )
-            settleAt = WIND_EYE_START * (
+            settleAt = WIND_DISSOLVE_END * (
               0.84 + p.hueSeed * 0.075 + p.startDelay * 0.040
             )
           } else if (eyeEntryDesign === 'living-current') {
@@ -958,6 +959,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
               r *= materialDim
               g *= materialDim
               b *= materialDim
+              // Once the fixed eye cue arrives, the remainder must read as
+              // air-borne residue rather than a second title over the eye.
+              const postEyeDust = smoothstep(
+                WIND_EYE_START,
+                WIND_DISSOLVE_END,
+                stage.transition,
+              )
+              retainedLight *= 1 - postEyeDust * 0.72
+              drawSize *= 1 - postEyeDust * 0.48
             } else {
               retainedLight = 1 - smoothstep(0.26, 0.94, pT)
               colorMix = smoothstep(0.08, 0.86, pT) * 0.20
