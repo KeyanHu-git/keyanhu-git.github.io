@@ -139,6 +139,20 @@ export const pageController = {
     })
   },
 
+  /** DEV-only manual transport used by the 03 -> 04 transition studio. */
+  setLabEyeEntrance(progress: number) {
+    if (!import.meta.env.DEV) return
+    labMode = true
+    queuedId = null
+    commit({
+      currentId: 'earth-observation',
+      toId: 'about',
+      phase: 'transitioning',
+      progress: Math.max(0, Math.min(1, progress)),
+      speedMultiplier: 1,
+    })
+  },
+
   releaseLab() {
     if (!import.meta.env.DEV) return
     labMode = false

@@ -7,7 +7,7 @@ import { pageController, type PageState } from '../flow/pageController'
 import { resolveParticleStage } from '../flow/particleStageResolver'
 import { PAGES, type PageId, type PageDef } from '../content/pages'
 import styles from './BackgroundScene.module.css'
-import type { DissolveDesign } from '../flow/dissolveDesign'
+import type { DissolveDesign, EyeEntryDesign } from '../flow/dissolveDesign'
 
 /**
  * Owner of the particle engine.
@@ -68,6 +68,7 @@ export default function BackgroundScene({
   researchTitleScale = 1,
   historyResetToken,
   dissolveDesign,
+  eyeEntryDesign,
 }: {
   entered?: boolean
   /** Optically lifts the two research-direction title fields. */
@@ -78,6 +79,8 @@ export default function BackgroundScene({
   historyResetToken?: number
   /** DEV transition studio: compare authored 04 -> 01 material languages. */
   dissolveDesign?: DissolveDesign
+  /** DEV transition studio: compare 03 -> 04 title-release languages. */
+  eyeEntryDesign?: EyeEntryDesign
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const handleRef = useRef<ParticleHandle | null>(null)
@@ -85,6 +88,7 @@ export default function BackgroundScene({
   const entryProgressRef = useRef(entered ? 1 : 0)
   const refreshStageRef = useRef<(() => void) | null>(null)
   const dissolveDesignRef = useRef(dissolveDesign)
+  const eyeEntryDesignRef = useRef(eyeEntryDesign)
   const entryRafRef = useRef(0)
   const researchAnchorYRatioRef = useRef(researchAnchorYRatio)
   const researchTitleScaleRef = useRef(
@@ -112,6 +116,7 @@ export default function BackgroundScene({
         entryProgress: entryProgressRef.current,
         researchAnchorYRatio: researchAnchorYRatioRef.current,
         dissolveDesign: dissolveDesignRef.current,
+        eyeEntryDesign: eyeEntryDesignRef.current,
       }))
     }
 
@@ -223,6 +228,11 @@ export default function BackgroundScene({
     dissolveDesignRef.current = dissolveDesign
     refreshStageRef.current?.()
   }, [dissolveDesign])
+
+  useEffect(() => {
+    eyeEntryDesignRef.current = eyeEntryDesign
+    refreshStageRef.current?.()
+  }, [eyeEntryDesign])
 
   useEffect(() => {
     if (historyResetToken === undefined) return

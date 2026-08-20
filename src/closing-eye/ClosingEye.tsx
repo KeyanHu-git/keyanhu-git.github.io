@@ -346,12 +346,14 @@ type ClosingEyeProps = {
   exitProgress?: number;
   startSettled?: boolean;
   dissolveDesign?: DissolveDesign;
+  entranceProgress?: number;
 };
 
 export default function ClosingEye({
   exitProgress = 0,
   startSettled = false,
   dissolveDesign = DEFAULT_DISSOLVE_DESIGN,
+  entranceProgress,
 }: ClosingEyeProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererLabelRef = useRef<HTMLSpanElement>(null);
@@ -365,6 +367,7 @@ export default function ClosingEye({
   const entranceScrubRef = useRef(0);
   const lastEntranceProgressRef = useRef(0);
   const exitProgressRef = useRef(exitProgress);
+  const externalEntranceProgressRef = useRef(entranceProgress);
   const dissolveDesignRef = useRef(dissolveDesign);
   const configRef = useRef<Config>({ detail: 1, brightness: 1.15, breath: 1, breathDuration: 9.6, muscleFlow: 1, flowSpeed: 0.85, irisGlow: 1, earth: 1.55, globeSpeed: 1, earthX: -0.405, earthY: 0.54, earthScale: 1.05, earthLift: 1, earthGrain: 1, blinkPose: 0, blinkDuration: 0.68, entranceDuration: FINAL_EYE_ENTRANCE_SECONDS });
   const pausedRef = useRef(false);
@@ -407,6 +410,10 @@ export default function ClosingEye({
   useEffect(() => {
     exitProgressRef.current = clamp01(exitProgress);
   }, [exitProgress]);
+
+  useEffect(() => {
+    externalEntranceProgressRef.current = entranceProgress;
+  }, [entranceProgress]);
 
   useEffect(() => {
     dissolveDesignRef.current = dissolveDesign;
@@ -997,6 +1004,8 @@ export default function ClosingEye({
         ? 1
         : reducedMotion
         ? 1
+        : externalEntranceProgressRef.current !== undefined
+          ? clamp01(externalEntranceProgressRef.current)
         : entranceModeRef.current === "scrub"
           ? entranceScrubRef.current
           : autoEntranceProgress;

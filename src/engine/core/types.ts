@@ -5,7 +5,7 @@
 // Add new pool-cross-cutting types here; pool-private types stay in their pool module.
 
 import type { TargetField } from '../textTargets'
-import type { DissolveDesign } from '../../flow/dissolveDesign'
+import type { DissolveDesign, EyeEntryDesign } from '../../flow/dissolveDesign'
 
 /**
  * Pool / Source taxonomy.
@@ -88,6 +88,8 @@ export interface ParticleStage {
   entryProgress: number
   /** DEV studio override for the authored 04 -> 01 material language. */
   dissolveDesign: DissolveDesign
+  /** DEV studio override for 03 -> 04. Null keeps the site's original route. */
+  eyeEntryDesign: EyeEntryDesign | null
 }
 
 export interface ParticleHandle {
