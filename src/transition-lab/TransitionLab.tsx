@@ -8,7 +8,11 @@ import {
   loopEyeExitProgress,
   pageController,
 } from '../flow/pageController'
-import { FINAL_EYE_ENTRANCE_MS } from '../flow/finalSceneTiming'
+import {
+  FINAL_EYE_ENTRANCE_MS,
+  WIND_ENTRY_TOTAL_MS,
+  WIND_EYE_START,
+} from '../flow/finalSceneTiming'
 import appStyles from '../App.module.css'
 import styles from './TransitionLab.module.css'
 import {
@@ -20,10 +24,6 @@ import {
 } from '../flow/dissolveDesign'
 
 type Route = 'eye-entry' | 'loop'
-
-const WIND_DISSOLVE_MS = 1500
-const WIND_ENTRY_TOTAL_MS = WIND_DISSOLVE_MS + FINAL_EYE_ENTRANCE_MS
-const WIND_EYE_START = WIND_DISSOLVE_MS / WIND_ENTRY_TOTAL_MS
 
 const ENTRY_NOTES: Record<EyeEntryDesign, string> = {
   baseline: 'original transport — comparison control',

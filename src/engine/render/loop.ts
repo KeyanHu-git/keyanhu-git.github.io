@@ -26,7 +26,10 @@ import { applyWingPattern, type PatternDrawAttrs } from '../butterfly/pattern'
 import { SPINE_HALF, FW_ROOT_Z, HW_ROOT_Z } from '../butterfly/constants'
 import { createWingWakeContext, sampleWingWake, type WingWakeSample } from './wingWake'
 import { introProgress, sampleIntroWeights, smoothstep } from '../intro/timeline'
-import { FINAL_BUTTERFLY_DISSOLVE_MS } from '../../flow/finalSceneTiming'
+import {
+  FINAL_BUTTERFLY_DISSOLVE_MS,
+  WIND_EYE_START,
+} from '../../flow/finalSceneTiming'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -349,11 +352,16 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
             releaseStart = 0.025 + structuralHold
             settleAt = 0.93 + p.startDelay * 0.12
           } else if (eyeEntryDesign === 'wind-dissolve') {
-            // Wind Dissolve owns only the short opening segment of the longer
-            // sequential studio clock. The original 4.2 s eye entrance begins
-            // afterwards, so the glyph must clear inside the first quarter.
-            releaseStart = 0.052 + p.hueSeed * 0.045 + p.startDelay * 0.025
-            settleAt = 0.19 + p.hueSeed * 0.035 + p.startDelay * 0.020
+            // Author the particle erosion inside the dedicated 2.5 s wind
+            // segment rather than against the combined wind + eye clock. The
+            // leading edge moves first, while the last material keeps losing
+            // size and light until shortly before the eye is allowed to enter.
+            releaseStart = WIND_EYE_START * (
+              0.08 + p.hueSeed * 0.10 + p.startDelay * 0.055
+            )
+            settleAt = WIND_EYE_START * (
+              0.84 + p.hueSeed * 0.075 + p.startDelay * 0.040
+            )
           } else if (eyeEntryDesign === 'living-current') {
             const livingOrder = p.hueSeed * 0.56 + sourceU * 0.16 + (1 - sourceV) * 0.28
             releaseStart = 0.035 + livingOrder * 0.25
