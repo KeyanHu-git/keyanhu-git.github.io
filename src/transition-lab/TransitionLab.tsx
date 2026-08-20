@@ -233,7 +233,7 @@ export default function TransitionLab() {
         />
         <div className={styles.markers} aria-hidden="true">
           {entryRoute ? windDissolve ? (
-            <><span>word</span><span>wind</span><span>vanish</span><span>silence</span><span>eye</span></>
+            <><span>word</span><span>wind</span><span>eye</span><span>residue</span><span>living</span></>
           ) : (
             <><span>word</span><span>loosen</span><span>transport</span><span>capture</span><span>eye</span></>
           ) : (
