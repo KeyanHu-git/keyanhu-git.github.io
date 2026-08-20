@@ -135,7 +135,8 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     nextField: null,
     transition: 0,
     entryProgress: debugFreeze ? 1 : 0,
-    dissolveDesign: 'living-current'
+    dissolveDesign: 'living-current',
+    eyeEntryDesign: null,
   }
 
   const particles = allocateParticles(viewport.W, viewport.H, particleCount)
@@ -267,6 +268,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       if (s.transition !== undefined) stage.transition = s.transition
       if (s.entryProgress !== undefined) stage.entryProgress = s.entryProgress
       if (s.dissolveDesign !== undefined) stage.dissolveDesign = s.dissolveDesign
+      if (s.eyeEntryDesign !== undefined) stage.eyeEntryDesign = s.eyeEntryDesign
       if (s.currentField !== undefined) stage.currentField = s.currentField
       if (s.nextField !== undefined) stage.nextField = s.nextField
     },

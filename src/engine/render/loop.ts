@@ -26,7 +26,11 @@ import { applyWingPattern, type PatternDrawAttrs } from '../butterfly/pattern'
 import { SPINE_HALF, FW_ROOT_Z, HW_ROOT_Z } from '../butterfly/constants'
 import { createWingWakeContext, sampleWingWake, type WingWakeSample } from './wingWake'
 import { introProgress, sampleIntroWeights, smoothstep } from '../intro/timeline'
-import { FINAL_BUTTERFLY_DISSOLVE_MS } from '../../flow/finalSceneTiming'
+import {
+  FINAL_BUTTERFLY_DISSOLVE_MS,
+  WIND_DISSOLVE_END,
+  WIND_EYE_START,
+} from '../../flow/finalSceneTiming'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -198,6 +202,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const eyeToHomeRoute = !!fromEyeHandoff && inFlight && !toEyeHandoff
     const eyeEnteringOrPresent = toEyeHandoff || (fromEyeHandoff && !inFlight)
     const eyeExiting = eyeToHomeRoute
+    const eyeEntryDesign = toEyeHandoff ? stage.eyeEntryDesign : null
 
     if (eyeEnteringOrPresent) {
       if (butterflyDissolveStartedAt < 0) {
@@ -330,6 +335,42 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           pT = smoothstep(releaseStart, settleAt, stage.transition)
           eyeReleaseT = Math.min(1, pT * 2)
           eyeGatherT = Math.max(0, (pT - 0.5) * 2)
+        } else if (toEyeHandoff && eyeEntryDesign) {
+          const sourceU = cf ? Math.max(0, Math.min(1, p.ltxFrom / Math.max(1, cf.width))) : 0.5
+          const sourceV = cf ? Math.max(0, Math.min(1, p.ltyFrom / Math.max(1, cf.height))) : 0.5
+          let releaseStart = p.startDelay
+          let settleAt = 1
+
+          if (eyeEntryDesign === 'unweave') {
+            const filamentOrder = p.hueSeed * 0.62 + (1 - sourceV) * 0.38
+            releaseStart = 0.035 + filamentOrder * 0.29
+            settleAt = 0.87 + p.startDelay * 0.24
+          } else if (eyeEntryDesign === 'solar-wind') {
+            releaseStart = 0.025 + (1 - sourceU) * 0.12 + p.startDelay * 0.18
+            settleAt = 0.84 + p.hueSeed * 0.10
+          } else if (eyeEntryDesign === 'afterimage') {
+            const structuralHold = p.hueSeed < 0.30 ? 0.31 : p.startDelay * 0.22
+            releaseStart = 0.025 + structuralHold
+            settleAt = 0.93 + p.startDelay * 0.12
+          } else if (eyeEntryDesign === 'wind-dissolve') {
+            // The original eye cue remains fixed at 1.5 s. Wind erosion owns
+            // a longer 2.5 s material clock: by the eye cue the glyph has
+            // already lost its identity, leaving only small, dim dust that
+            // finishes travelling without postponing or masking the eye.
+            releaseStart = WIND_DISSOLVE_END * (
+              0.08 + p.hueSeed * 0.10 + p.startDelay * 0.055
+            )
+            settleAt = WIND_DISSOLVE_END * (
+              0.84 + p.hueSeed * 0.075 + p.startDelay * 0.040
+            )
+          } else if (eyeEntryDesign === 'living-current') {
+            const livingOrder = p.hueSeed * 0.56 + sourceU * 0.16 + (1 - sourceV) * 0.28
+            releaseStart = 0.035 + livingOrder * 0.25
+            settleAt = 0.88 + p.startDelay * 0.18
+          }
+
+          const span = Math.max(0.08, settleAt - releaseStart)
+          pT = smoothstep(0, 1, (stage.transition - releaseStart) / span)
         } else {
           const span = 1 - p.startDelay
           pT = Math.max(0, Math.min(1, (stage.transition - p.startDelay) / span))
@@ -477,6 +518,77 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
             const curl = Math.sin(routeT * Math.PI) * (p.hueSeed - 0.5) * 56
             atx -= routeDy * invLength * curl
             aty += routeDx * invLength * curl
+          } else if (toEyeHandoff && eyeEntryDesign && eyeEntryDesign !== 'baseline') {
+            const routeT = pT
+            const routeInv = 1 - routeT
+            const envelope = Math.sin(routeT * Math.PI)
+            const sourceU = Math.max(0, Math.min(1, p.ltxFrom / Math.max(1, cf.width)))
+            const sourceV = Math.max(0, Math.min(1, p.ltyFrom / Math.max(1, cf.height)))
+            const lane = Math.sin(
+              sourceU * Math.PI * 9.0 +
+              sourceV * Math.PI * 4.0 +
+              Math.floor(p.hueSeed * 6) * 0.42
+            )
+
+            if (eyeEntryDesign === 'unweave') {
+              // Letter strokes loosen as neighbouring filaments. The motion
+              // remains local first, then the eye reservoir catches them.
+              atx = atxFrom + (atxTo - atxFrom) * routeT
+              aty = atyFrom + (atyTo - atyFrom) * routeT
+              atx += (lane * viewport.W * 0.032 + (sourceU - 0.5) * viewport.W * 0.018) * envelope
+              aty += (lane * viewport.H * 0.060 - viewport.H * 0.022) * envelope
+            } else if (eyeEntryDesign === 'solar-wind') {
+              // One asymmetric current carries the released glyph material
+              // above and to the right before it curls back into the eye.
+              const controlX = viewport.W * (0.76 + (p.hueSeed - 0.5) * 0.12)
+              const controlY = viewport.H * (0.17 + sourceV * 0.17 + lane * 0.025)
+              atx = routeInv * routeInv * atxFrom +
+                2 * routeInv * routeT * controlX + routeT * routeT * atxTo
+              aty = routeInv * routeInv * atyFrom +
+                2 * routeInv * routeT * controlY + routeT * routeT * atyTo
+            } else if (eyeEntryDesign === 'afterimage') {
+              // The geometry releases in two material populations. A narrow
+              // displaced lane lets the old word leave a temporal imprint.
+              atx = atxFrom + (atxTo - atxFrom) * routeT
+              aty = atyFrom + (atyTo - atyFrom) * routeT
+              atx += lane * viewport.W * 0.020 * envelope
+              aty += (p.hueSeed - 0.5) * viewport.H * 0.050 * envelope
+            } else if (eyeEntryDesign === 'wind-dissolve') {
+              // Visible motion belongs to the wind, not to the eye target.
+              // Once the particle is dark, it can quietly complete the
+              // invisible handoff without drawing a converging cloud.
+              const windT = smoothstep(0, 0.82, routeT)
+              const windX = viewport.W * (0.13 + p.hueSeed * 0.22)
+              const windY = viewport.H * (
+                -0.035 + (sourceV - 0.5) * 0.12 + lane * 0.045
+              )
+              const flutter = Math.sin(routeT * Math.PI * 2.2 + p.hueSeed * 19) *
+                viewport.H * 0.012 * envelope
+              const blownX = atxFrom + windX * windT
+              const blownY = atyFrom + windY * windT + flutter
+              const hiddenHandoff = smoothstep(0.78, 1, routeT)
+              atx = blownX + (atxTo - blownX) * hiddenHandoff
+              aty = blownY + (atyTo - blownY) * hiddenHandoff
+            } else {
+              // Living Current starts as tissue unweaving and is then taken
+              // over by a broad, light-bearing current. It is related to the
+              // 04 -> 01 language without being a mechanical reverse.
+              const controlX = viewport.W * (0.66 + sourceU * 0.16)
+              const controlY = viewport.H * (0.22 + sourceV * 0.17 + lane * 0.020)
+              atx = routeInv * routeInv * atxFrom +
+                2 * routeInv * routeT * controlX + routeT * routeT * atxTo
+              aty = routeInv * routeInv * atyFrom +
+                2 * routeInv * routeT * controlY + routeT * routeT * atyTo
+              const filamentLife = 1 - smoothstep(0.30, 0.72, routeT)
+              atx += lane * viewport.W * 0.026 * envelope * filamentLife
+              aty += lane * viewport.H * 0.052 * envelope * filamentLife
+              const curl = (p.hueSeed - 0.5) * 44 * envelope
+              const dx = atxTo - atxFrom
+              const dy = atyTo - atyFrom
+              const invLength = 1 / Math.max(1, Math.hypot(dx, dy))
+              atx -= dy * invLength * curl
+              aty += dx * invLength * curl
+            }
           } else {
             atx = atxFrom + (atxTo - atxFrom) * pT
             aty = atyFrom + (atyTo - atyFrom) * pT
@@ -817,7 +929,59 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         // the original title pool is completely invisible. Reversing the
         // loop releases those particles from the same corneal footprint.
         if (toEyeHandoff) {
-          alpha *= 1 - smoothstep(0.18, 0.92, pT)
+          if (!eyeEntryDesign || eyeEntryDesign === 'baseline') {
+            alpha *= 1 - smoothstep(0.18, 0.92, pT)
+          } else {
+            const motionPulse = Math.sin(Math.min(1, pT) * Math.PI)
+            let retainedLight = 1
+            let colorMix = 0
+
+            if (eyeEntryDesign === 'unweave') {
+              retainedLight = 1 - smoothstep(0.30, 0.96, pT)
+              colorMix = smoothstep(0.08, 0.82, pT) * 0.13
+              drawSize *= 1 - pT * 0.28
+            } else if (eyeEntryDesign === 'solar-wind') {
+              retainedLight = 1 - smoothstep(0.12, 0.80, pT)
+              colorMix = smoothstep(0.04, 0.72, pT) * 0.22
+              drawSize *= 0.88 + motionPulse * 0.30 - pT * 0.16
+            } else if (eyeEntryDesign === 'afterimage') {
+              retainedLight = 1 - smoothstep(0.52, 0.99, pT)
+              colorMix = smoothstep(0.18, 0.90, pT) * 0.30
+              drawSize *= 1 + motionPulse * 0.10 - pT * 0.22
+            } else if (eyeEntryDesign === 'wind-dissolve') {
+              const erosion = smoothstep(0.04, 0.88, pT)
+              retainedLight = Math.pow(1 - erosion, 1.35)
+              colorMix = smoothstep(0.05, 0.74, pT) * 0.10
+              // Size and emitted light decay independently for every sample.
+              // A small residual radius avoids a hard sprite pop at the end.
+              drawSize *= 1 - erosion * 0.84
+              const materialDim = 1 - erosion * 0.52
+              r *= materialDim
+              g *= materialDim
+              b *= materialDim
+              // Once the fixed eye cue arrives, the remainder must read as
+              // air-borne residue rather than a second title over the eye.
+              const postEyeDust = smoothstep(
+                WIND_EYE_START,
+                WIND_DISSOLVE_END,
+                stage.transition,
+              )
+              retainedLight *= 1 - postEyeDust * 0.72
+              drawSize *= 1 - postEyeDust * 0.48
+            } else {
+              retainedLight = 1 - smoothstep(0.26, 0.94, pT)
+              colorMix = smoothstep(0.08, 0.86, pT) * 0.20
+              drawSize *= 0.94 + motionPulse * 0.22 - pT * 0.18
+            }
+
+            const cool = PALETTE[p.hueSeed > 0.58 ? 4 : 5]
+            const warm = PALETTE[p.hueSeed < 0.34 ? 0 : 3]
+            const target = p.hueSeed > 0.46 ? cool : warm
+            r += (target[0] - r) * colorMix
+            g += (target[1] - g) * colorMix
+            b += (target[2] - b) * colorMix
+            alpha *= retainedLight
+          }
         } else if (fromEyeHandoff) {
           // Keep the reservoir latent until particles have actually escaped
           // the corneal footprint. Brightening them at the start of the
@@ -946,7 +1110,16 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // In-flight: cloud has clear motion vectors, so we relax fade a
     // touch to let the trails draw the particle paths.
     // Idle: tighter fade so converged characters stay crisp.
-    const inFlightFade = inFlight ? 0.06 : 0
+    const eyeEntryTrailFade = eyeEntryDesign === 'afterimage'
+      ? 0.018
+      : eyeEntryDesign === 'wind-dissolve'
+        ? 0.12
+      : eyeEntryDesign === 'solar-wind'
+        ? 0.082
+        : eyeEntryDesign === 'living-current'
+          ? 0.052
+          : 0.06
+    const inFlightFade = inFlight ? eyeEntryTrailFade : 0
     const introFade = intro.active ? 0.025 : 0
     // A compact display accumulates the same additive light in far fewer
     // pixels. Let trails clear a touch sooner so letters stay granular

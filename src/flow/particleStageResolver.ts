@@ -2,7 +2,7 @@ import type { ParticleStage } from '../engine/core/types'
 import type { TargetField } from '../engine/textTargets'
 import type { PageId } from '../content/pages'
 import type { PageState } from './pageController'
-import type { DissolveDesign } from './dissolveDesign'
+import type { DissolveDesign, EyeEntryDesign } from './dissolveDesign'
 
 export interface ParticleStageResolverInput {
   pageState: PageState
@@ -13,6 +13,7 @@ export interface ParticleStageResolverInput {
   /** Optional optical lift for the two research-direction title fields. */
   researchAnchorYRatio?: number
   dissolveDesign?: DissolveDesign
+  eyeEntryDesign?: EyeEntryDesign
 }
 
 function anchorFor(
@@ -72,6 +73,7 @@ export function resolveParticleStage({
   entryProgress,
   researchAnchorYRatio,
   dissolveDesign,
+  eyeEntryDesign,
 }: ParticleStageResolverInput): Partial<ParticleStage> {
   const currentField = fields.get(pageState.currentId) ?? null
   const nextField = pageState.toId ? (fields.get(pageState.toId) ?? null) : null
@@ -98,5 +100,6 @@ export function resolveParticleStage({
     bind: 1,
     entryProgress,
     dissolveDesign,
+    eyeEntryDesign: eyeEntryDesign ?? null,
   }
 }

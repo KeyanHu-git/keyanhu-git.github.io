@@ -9,21 +9,33 @@ export function preloadFinalEyeScene() {
   void loadClosingEye()
 }
 
-export default function FinalEyeScene({ present, exitProgress, startSettled = false, dissolveDesign }: {
+export default function FinalEyeScene({
+  present,
+  exitProgress,
+  startSettled = false,
+  dissolveDesign,
+  entranceProgress,
+  opacity,
+}: {
   present: boolean
   exitProgress: number
   startSettled?: boolean
   dissolveDesign?: DissolveDesign
+  /** DEV studio hook: drive the existing eye-formation clock externally. */
+  entranceProgress?: number
+  /** DEV studio hook: keep the latent eye field hidden before handoff. */
+  opacity?: number
 }) {
   if (!present) return null
 
   return (
-    <div className={styles.layer}>
+    <div className={styles.layer} style={opacity === undefined ? undefined : { opacity }}>
       <Suspense fallback={null}>
         <StableClosingEye
           exitProgress={exitProgress}
           startSettled={startSettled}
           dissolveDesign={dissolveDesign}
+          entranceProgress={entranceProgress}
         />
       </Suspense>
     </div>
