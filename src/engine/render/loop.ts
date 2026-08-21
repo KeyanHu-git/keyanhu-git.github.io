@@ -949,12 +949,19 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
               colorMix = smoothstep(0.18, 0.90, pT) * 0.30
               drawSize *= 1 + motionPulse * 0.10 - pT * 0.22
             } else if (eyeEntryDesign === 'wind-dissolve') {
-              const erosion = smoothstep(0.04, 0.88, pT)
-              retainedLight = Math.pow(1 - erosion, 1.35)
+              const erosion = smoothstep(0.04, 0.96, pT)
+              const overlayInk = Math.max(0, 1 - stage.transition * 2)
+              const particleSync = overlayInk * (0.88 + (1 - p.hueSeed) * 0.12)
+              retainedLight = Math.max(
+                Math.pow(1 - erosion, 1.08),
+                particleSync,
+              )
               colorMix = smoothstep(0.05, 0.74, pT) * 0.10
               // Size and emitted light decay independently for every sample.
               // A small residual radius avoids a hard sprite pop at the end.
-              drawSize *= 1 - erosion * 0.84
+              const erosionSize = 1 - erosion * 0.74
+              const synchronizedSize = 0.34 + overlayInk * 0.30
+              drawSize *= Math.max(erosionSize, synchronizedSize)
               const materialDim = 1 - erosion * 0.52
               r *= materialDim
               g *= materialDim
@@ -966,8 +973,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
                 WIND_DISSOLVE_END,
                 stage.transition,
               )
-              retainedLight *= 1 - postEyeDust * 0.72
-              drawSize *= 1 - postEyeDust * 0.48
+              retainedLight *= 1 - postEyeDust * 0.45
+              drawSize *= 1 - postEyeDust * 0.30
             } else {
               retainedLight = 1 - smoothstep(0.26, 0.94, pT)
               colorMix = smoothstep(0.08, 0.86, pT) * 0.20
