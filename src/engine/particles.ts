@@ -191,6 +191,24 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
 
     const sx = w / prevW
     const sy = h / prevH
+    // Target coordinates, field bounds and per-particle assignments are one
+    // coordinate system. Scale the active fields atomically; updating only
+    // the assignments leaves the centring origin at the old width, while
+    // freezing only the assignments creates a large corrective flight when
+    // the freshly rasterised field arrives after the resize debounce.
+    const activeFields = new Set(
+      [stage.currentField, stage.nextField].filter(
+        (field): field is NonNullable<typeof field> => field !== null,
+      ),
+    )
+    for (const field of activeFields) {
+      field.width *= sx
+      field.height *= sy
+      for (let i = 0; i < field.points.length; i += 2) {
+        field.points[i] *= sx
+        field.points[i + 1] *= sy
+      }
+    }
     for (const p of particles) {
       p.x *= sx
       p.y *= sy
@@ -204,11 +222,10 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       p.hy *= sy
       p.introX *= sx
       p.introY *= sy
-      // ltx/lty live in the TargetField's local coordinate system. Its width
-      // and height remain unchanged until BackgroundScene commits the newly
-      // rasterised field, so scaling only these coordinates creates an
-      // inconsistent origin and pushes glyph fragments through edge wrap.
-      // Keep the field-local geometry intact as one unit during the drag.
+      p.ltxFrom *= sx
+      p.ltyFrom *= sy
+      p.ltxTo *= sx
+      p.ltyTo *= sy
       if (p.src === 'title') {
         // Continuous resize can otherwise preserve a large corrective
         // velocity after the pointer stops, causing serif fragments to
