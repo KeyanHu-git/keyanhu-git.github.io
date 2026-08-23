@@ -64,7 +64,7 @@ export const PAGES: PageDef[] = [
       {
         id: 'idgbr',
         title: 'A Gift from the Integration of Discriminative and Diffusion-based Generative Learning: Boundary Refinement Remote Sensing Semantic Segmentation',
-        published: '2025-07',
+        published: '2026-01',
         authors: ['Hao Wang', 'Keyan Hu', 'Xin Guo', 'Haifeng Li', 'Chao Tao'],
         venue: 'IEEE TPAMI',
         role: 'second author',
@@ -88,7 +88,7 @@ export const PAGES: PageDef[] = [
       {
         id: 'pscnet',
         title: 'Progressive Scale Convolutional Network for Spatio-Temporal Downscaling of Soil Moisture: A Case Study over the Tibetan Plateau',
-        published: '2025-10',
+        published: '2026-06',
         authors: ['Ziyu Zhou', 'Keyan Hu', 'Ling Zhang', 'Zhaohui Xue', 'Yutian Fang', 'Yusha Zheng'],
         venue: 'Journal of Hydrology',
         role: 'co-first author',
