@@ -38,7 +38,16 @@ export function titleFontPxFor(
     ? viewportHeight * 0.17
     : Number.POSITIVE_INFINITY
   const base = Math.min(viewportWidth * 0.13, compactHeightCap, 200)
-  const maxTextWidth = Math.min(viewportWidth * 0.88, 1240)
+  const isResearchDirection = text === 'Multimodal Generation' || text === 'Earth Observation'
+  const portraitPhone = viewportWidth <= 767
+    && viewportHeight !== undefined
+    && viewportWidth <= viewportHeight
+  // Research-direction titles need more lateral silence than the identity
+  // title. Keep the already-approved portrait treatment intact, while the
+  // desktop field breathes inside an 80vw / 1120px optical frame.
+  const maxTextWidth = isResearchDirection && !portraitPhone
+    ? Math.min(viewportWidth * 0.80, 1120)
+    : Math.min(viewportWidth * 0.88, 1240)
   const width = measureTextWidth(text, italic ? FONT_ITALIC(base) : FONT_MAIN(base))
   if (width == null) {
     // SSR / no-canvas fallback: coarse length-based heuristic
