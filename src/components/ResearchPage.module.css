@@ -36,10 +36,19 @@
 .paperViewport {
   position: absolute;
   top: calc(var(--research-title-y) + clamp(8.9rem, 11.7vw, 10.8rem));
-  right: 0;
+  /* The page ruler is a fixed 10.5rem column. Keep the paper stage in the
+     remaining visual field so figures can never slide underneath it on
+     medium desktop widths. Auto margins preserve the established 1320px
+     composition on large screens; only constrained viewports contract. */
+  --research-stage-left: max(5vw, 2rem);
+  --research-stage-right: calc(
+    clamp(1.25rem, 2vw, 2rem) + 10.5rem + clamp(1rem, 1.5vw, 1.5rem)
+  );
+  right: var(--research-stage-right);
   bottom: clamp(2rem, 4.5vh, 3.4rem);
-  left: 0;
-  width: min(90vw, 1320px);
+  left: var(--research-stage-left);
+  width: auto;
+  max-width: 1320px;
   margin-inline: auto;
   overflow-y: auto;
   overscroll-behavior-y: contain;
@@ -283,8 +292,11 @@
 
   .paperViewport {
     top: calc(33vh + 6.85rem);
+    right: 0;
     bottom: max(1rem, env(safe-area-inset-bottom));
+    left: 0;
     width: calc(100% - 2rem);
+    max-width: none;
   }
 
   .paperRow {
