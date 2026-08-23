@@ -196,14 +196,26 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       p.y *= sy
       p.vx *= sx
       p.vy *= sy
-      p.hx = Math.random() * w
-      p.hy = Math.random() * h
+      // Preserve the same latent anchor instead of drawing a new random one
+      // for every intermediate drag width. Re-rolling these points injects a
+      // fresh long-distance force on each frame and turns ambient particles
+      // into resize streaks.
+      p.hx *= sx
+      p.hy *= sy
       p.introX *= sx
       p.introY *= sy
-      p.ltxFrom *= sx
-      p.ltyFrom *= sy
-      p.ltxTo *= sx
-      p.ltyTo *= sy
+      // ltx/lty live in the TargetField's local coordinate system. Its width
+      // and height remain unchanged until BackgroundScene commits the newly
+      // rasterised field, so scaling only these coordinates creates an
+      // inconsistent origin and pushes glyph fragments through edge wrap.
+      // Keep the field-local geometry intact as one unit during the drag.
+      if (p.src === 'title') {
+        // Continuous resize can otherwise preserve a large corrective
+        // velocity after the pointer stops, causing serif fragments to
+        // overshoot the viewport before the new field settles.
+        p.vx *= 0.35
+        p.vy *= 0.35
+      }
     }
   }
 
