@@ -64,7 +64,7 @@ export const PAGES: PageDef[] = [
       {
         id: 'idgbr',
         title: 'A Gift from the Integration of Discriminative and Diffusion-based Generative Learning: Boundary Refinement Remote Sensing Semantic Segmentation',
-        published: '2025-07',
+        published: '2026-01',
         authors: ['Hao Wang', 'Keyan Hu', 'Xin Guo', 'Haifeng Li', 'Chao Tao'],
         venue: 'IEEE TPAMI',
         role: 'second author',
