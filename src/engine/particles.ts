@@ -152,24 +152,6 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     lastMove: -1e6
   }
 
-  // Blit a source texture across an entire FBO using the present shader.
-  // Used to carry the trail history into freshly-sized buffers on resize
-  // so the feedback loop never gets a cleared (black) frame mid-drag.
-  const blitInto = (target: typeof viewport.fboA, srcTex: WebGLTexture) => {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo)
-    gl.viewport(0, 0, target.w, target.h)
-    gl.useProgram(progPresent)
-    gl.bindBuffer(gl.ARRAY_BUFFER, glState.quadBuf)
-    gl.enableVertexAttribArray(glState.aQuadPresent)
-    gl.vertexAttribPointer(glState.aQuadPresent, 2, gl.FLOAT, false, 0, 0)
-    gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, srcTex)
-    gl.uniform1i(glState.uPresTex, 0)
-    gl.disable(gl.BLEND)
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-  }
-
   // Resize is coalesced into the render frame (see syncViewport below):
   // the observer only records the latest size; the actual GPU work happens
   // once per painted frame, in lockstep with the draw.
@@ -195,15 +177,17 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     canvas.style.width = w + 'px'
     canvas.style.height = h + 'px'
 
-    // Reallocate at the new size, carrying the existing trail forward so
-    // the fade source (fboB) is never a black frame → no strobe. newA needs
-    // no seed: this same frame's fade pass overwrites all of it before present.
+    // Reallocate at the new size without resampling the previous feedback
+    // texture. Repeatedly stretching that texture during a live window drag
+    // compounds old glyph silhouettes into horizontal bands. Particle state
+    // is preserved below, and this same RAF paints it immediately, so clearing
+    // feedback here does not introduce an exposed blank frame.
     const newA = makeFbo(gl, pixW, pixH)
     const newB = makeFbo(gl, pixW, pixH)
-    blitInto(newB, viewport.fboB.tex)
     destroyFbo(gl, viewport.fboA); destroyFbo(gl, viewport.fboB)
     viewport.fboA = newA
     viewport.fboB = newB
+    resetHistory()
 
     const sx = w / prevW
     const sy = h / prevH

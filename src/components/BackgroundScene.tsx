@@ -136,6 +136,10 @@ export default function BackgroundScene({
         researchTitleScaleRef.current,
       )
       if (cancelled || seq !== rebuildSeq) return
+      // The interim field was proportionally scaled while the viewport was
+      // moving. Drop its short-lived feedback silhouette before committing
+      // the freshly rasterised glyph, otherwise both widths remain visible.
+      handle.resetHistory()
       fieldsRef.current = nextFields
       fieldWidth = viewportWidth
       refreshStage()
