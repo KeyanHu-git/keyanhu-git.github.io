@@ -373,6 +373,7 @@ export default function ClosingEye({
   const exitProgressRef = useRef(exitProgress);
   const externalEntranceProgressRef = useRef(entranceProgress);
   const dissolveDesignRef = useRef(dissolveDesign);
+  const startSettledRef = useRef(startSettled);
   const activeRef = useRef(active);
   const sessionIdRef = useRef(sessionId);
   const runtimeRef = useRef<{
@@ -429,6 +430,10 @@ export default function ClosingEye({
   useEffect(() => {
     dissolveDesignRef.current = dissolveDesign;
   }, [dissolveDesign]);
+
+  useEffect(() => {
+    startSettledRef.current = startSettled;
+  }, [startSettled]);
 
   useEffect(() => {
     activeRef.current = active;
@@ -1051,7 +1056,7 @@ export default function ClosingEye({
       const eyeH = eyeW * 0.54;
       const irisR = Math.min(eyeW * 0.205, eyeH * 0.43);
       const autoEntranceProgress = clamp01((time - introStartedAt) / Math.max(1000, config.entranceDuration * 1000));
-      const formationProgress = startSettled
+      const formationProgress = startSettledRef.current
         ? 1
         : reducedMotion
         ? 1

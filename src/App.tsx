@@ -94,13 +94,14 @@ export default function App() {
   }, [debug, entered])
 
   useEffect(() => {
+    if (debug) return
     if (entered || page.currentId === 'earth-observation' || page.toId === 'about') {
       preloadFinalEyeScene()
     }
-  }, [entered, page.currentId, page.toId])
+  }, [debug, entered, page.currentId, page.toId])
 
   useEffect(() => {
-    if (!entered || closingPrepared) return
+    if (debug || !entered || closingPrepared) return
     let cancelled = false
     const prepare = () => {
       if (!cancelled) setClosingPrepared(true)
@@ -116,16 +117,17 @@ export default function App() {
       window.clearTimeout(timeout)
       if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId)
     }
-  }, [entered, closingPrepared])
+  }, [debug, entered, closingPrepared])
 
   useEffect(() => {
+    if (debug) return
     if (page.toId === 'about' && !closingPrepared) setClosingPrepared(true)
     const targetingAbout = page.toId === 'about'
     if (targetingAbout && !wasTargetingAboutRef.current) {
       setClosingSessionId((value) => value + 1)
     }
     wasTargetingAboutRef.current = targetingAbout
-  }, [closingPrepared, page.toId])
+  }, [debug, closingPrepared, page.toId])
 
   if (debug) {
     return (
