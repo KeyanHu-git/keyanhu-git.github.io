@@ -184,7 +184,10 @@ export default function TransitionLab() {
         researchTitleScale={0.88}
       />
       <FinalEyeScene
-        present
+        prepare
+        visible
+        active={route === 'loop' || progress >= Math.max(0, eyeStart - 0.006)}
+        sessionId={historyResetToken}
         exitProgress={entryRoute ? 0 : loopEyeExitProgress(progress)}
         startSettled={!entryRoute}
         dissolveDesign={dissolveDesign}

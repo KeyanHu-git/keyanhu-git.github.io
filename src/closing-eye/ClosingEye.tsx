@@ -343,6 +343,8 @@ function getEarthGeography() {
 }
 
 type ClosingEyeProps = {
+  active?: boolean;
+  sessionId?: number;
   exitProgress?: number;
   startSettled?: boolean;
   dissolveDesign?: DissolveDesign;
@@ -350,6 +352,8 @@ type ClosingEyeProps = {
 };
 
 export default function ClosingEye({
+  active = true,
+  sessionId = 0,
   exitProgress = 0,
   startSettled = false,
   dissolveDesign = DEFAULT_DISSOLVE_DESIGN,
@@ -369,6 +373,13 @@ export default function ClosingEye({
   const exitProgressRef = useRef(exitProgress);
   const externalEntranceProgressRef = useRef(entranceProgress);
   const dissolveDesignRef = useRef(dissolveDesign);
+  const activeRef = useRef(active);
+  const runtimeRef = useRef<{
+    start: () => void;
+    stop: () => void;
+    resetSession: () => void;
+    rebuild: () => void;
+  } | null>(null);
   const configRef = useRef<Config>({ detail: 1, brightness: 1.15, breath: 1, breathDuration: 9.6, muscleFlow: 1, flowSpeed: 0.85, irisGlow: 1, earth: 1.55, globeSpeed: 1, earthX: -0.405, earthY: 0.54, earthScale: 1.05, earthLift: 1, earthGrain: 1, blinkPose: 0, blinkDuration: 0.68, entranceDuration: FINAL_EYE_ENTRANCE_SECONDS });
   const pausedRef = useRef(false);
   const blinkRequestRef = useRef(0);
@@ -418,6 +429,20 @@ export default function ClosingEye({
   useEffect(() => {
     dissolveDesignRef.current = dissolveDesign;
   }, [dissolveDesign]);
+
+  useEffect(() => {
+    activeRef.current = active;
+    if (active) runtimeRef.current?.start();
+    else runtimeRef.current?.stop();
+  }, [active]);
+
+  useEffect(() => {
+    runtimeRef.current?.resetSession();
+  }, [sessionId]);
+
+  useEffect(() => {
+    runtimeRef.current?.rebuild();
+  }, [detail]);
 
   useEffect(() => {
     const canvas = canvasRef.current!;

@@ -13,14 +13,24 @@ export function preloadFinalEyeScene() {
 }
 
 export default function FinalEyeScene({
-  present,
+  prepare = true,
+  visible,
+  active,
+  sessionId = 0,
   exitProgress,
   startSettled = false,
   dissolveDesign = DEFAULT_DISSOLVE_DESIGN,
   entranceProgress,
   opacity,
 }: {
-  present: boolean
+  /** Keep the scene resource alive once it has been prepared. */
+  prepare?: boolean
+  /** Visual compositing is independent from renderer lifetime. */
+  visible: boolean
+  /** Only active scenes are allowed to own an animation-frame loop. */
+  active: boolean
+  /** Resets authored motion without rebuilding GPU resources. */
+  sessionId?: number
   exitProgress: number
   startSettled?: boolean
   dissolveDesign?: DissolveDesign
@@ -29,12 +39,21 @@ export default function FinalEyeScene({
   /** DEV studio hook: keep the latent eye field hidden before handoff. */
   opacity?: number
 }) {
-  if (!present) return null
+  if (!prepare) return null
+
+  const layerOpacity = visible ? (opacity ?? 1) : 0
 
   return (
-    <div className={styles.layer} style={opacity === undefined ? undefined : { opacity }}>
+    <div
+      className={styles.layer}
+      style={{ opacity: layerOpacity }}
+      aria-hidden={!visible}
+      data-eye-active={active ? 'true' : 'false'}
+    >
       <Suspense fallback={null}>
         <StableClosingEye
+          active={active}
+          sessionId={sessionId}
           exitProgress={exitProgress}
           startSettled={startSettled}
           dissolveDesign={dissolveDesign}

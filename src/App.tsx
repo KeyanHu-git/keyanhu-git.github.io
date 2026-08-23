@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import BackgroundScene from './components/BackgroundScene'
 import FinalEyeScene, { preloadFinalEyeScene } from './components/FinalEyeScene'
 import PageStage from './components/PageStage'
@@ -12,6 +12,7 @@ import { WIND_EYE_START } from './flow/finalSceneTiming'
 
 const RESEARCH_TITLE_Y_RATIO = 0.2
 const RESEARCH_TITLE_SCALE = 0.88
+const EYE_PREACTIVATE_PROGRESS = 0.006
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value))
@@ -44,6 +45,9 @@ export default function App() {
   const introDone = debug || experience.phase !== 'booting'
   const entered = debug || experience.phase === 'entered'
   const closingPresent = page.currentId === 'about' || page.toId === 'about'
+  const [closingPrepared, setClosingPrepared] = useState(false)
+  const [closingSessionId, setClosingSessionId] = useState(0)
+  const wasTargetingAboutRef = useRef(false)
   const closingExitProgress = page.currentId === 'about' && page.toId
     ? loopEyeExitProgress(page.progress)
     : 0
@@ -54,6 +58,9 @@ export default function App() {
   const eyeEntranceOpacity = enteringEye
     ? smootherStep((page.progress - WIND_EYE_START) / 0.055)
     : undefined
+  const closingActive = page.currentId === 'about' || (
+    enteringEye && page.progress >= Math.max(0, WIND_EYE_START - EYE_PREACTIVATE_PROGRESS)
+  )
 
   useEffect(() => {
     if (debug) return
@@ -85,10 +92,38 @@ export default function App() {
   }, [debug, entered])
 
   useEffect(() => {
-    if (page.currentId === 'earth-observation' || page.toId === 'about') {
+    if (entered || page.currentId === 'earth-observation' || page.toId === 'about') {
       preloadFinalEyeScene()
     }
-  }, [page.currentId, page.toId])
+  }, [entered, page.currentId, page.toId])
+
+  useEffect(() => {
+    if (!entered || closingPrepared) return
+    let cancelled = false
+    const prepare = () => {
+      if (!cancelled) setClosingPrepared(true)
+    }
+    const idleWindow = window as typeof window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    const timeout = window.setTimeout(prepare, 900)
+    const idleId = idleWindow.requestIdleCallback?.(prepare, { timeout: 700 })
+    return () => {
+      cancelled = true
+      window.clearTimeout(timeout)
+      if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId)
+    }
+  }, [entered, closingPrepared])
+
+  useEffect(() => {
+    if (page.toId === 'about' && !closingPrepared) setClosingPrepared(true)
+    const targetingAbout = page.toId === 'about'
+    if (targetingAbout && !wasTargetingAboutRef.current) {
+      setClosingSessionId((value) => value + 1)
+    }
+    wasTargetingAboutRef.current = targetingAbout
+  }, [closingPrepared, page.toId])
 
   if (debug) {
     return (
@@ -106,7 +141,10 @@ export default function App() {
         researchTitleScale={RESEARCH_TITLE_SCALE}
       />
       <FinalEyeScene
-        present={closingPresent}
+        prepare={closingPrepared || closingPresent}
+        visible={closingPresent}
+        active={closingActive}
+        sessionId={closingSessionId}
         exitProgress={closingExitProgress}
         entranceProgress={eyeEntranceProgress}
         opacity={eyeEntranceOpacity}
