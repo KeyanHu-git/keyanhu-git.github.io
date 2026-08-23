@@ -62,11 +62,12 @@
 /* The eye carries the meaning; type closes the loop with three quiet exits. */
 .closing {
   position: absolute;
-  /* Centre the copy inside the quiet field between the eye and page rail.
-     Anchoring only its left edge made the composition drift inward on wide
-     screens and collide with the rail on narrower desktop viewports. */
-  left: 59%;
-  right: clamp(12rem, 15.5vw, 14rem);
+  /* Use the exact eye geometry: cx = 34.5vw and the inner/right corner sits
+     46.8% of eyeW from it. Equal 1.5rem insets on both sides preserve the
+     strict midpoint between that corner and the page rail's left edge. */
+  --eye-right-corner: calc(34.5vw + min(27.144vw, 54.288vh));
+  left: calc(var(--eye-right-corner) + 1.5rem);
+  right: calc(clamp(1.25rem, 2vw, 2rem) + 10.5rem + 1.5rem);
   top: 46%;
   width: auto;
   transform: translateY(-50%);
