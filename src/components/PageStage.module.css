@@ -62,16 +62,24 @@
 /* The eye carries the meaning; type closes the loop with three quiet exits. */
 .closing {
   position: absolute;
-  left: 63%;
+  /* Centre the copy inside the quiet field between the eye and page rail.
+     Anchoring only its left edge made the composition drift inward on wide
+     screens and collide with the rail on narrower desktop viewports. */
+  left: 59%;
+  right: clamp(10rem, 14vw, 14rem);
   top: 46%;
-  width: min(28vw, 430px);
+  width: auto;
   transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   pointer-events: auto;
 }
 
 .closingTitle {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 0.9rem;
   margin: 0 0 2.1rem;
   color: rgba(240, 238, 233, 0.9);
@@ -96,6 +104,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 0.8rem 1.65rem;
   font-family: var(--mono);
   font-size: 0.72rem;
