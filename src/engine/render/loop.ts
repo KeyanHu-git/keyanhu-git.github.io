@@ -330,7 +330,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           // smoothstep on both sides of cloudCrossing, making velocity reach
           // zero there and visibly restarting the whole sheet of particles.
           const releaseStart = 0.25 + p.startDelay * 0.20
-          const settleAt = 0.91 + p.startDelay * 0.12
+          // Do not let the whole title pool hit the endpoint in the same
+          // 90-94% frame band.  Carry the existing per-particle order all the
+          // way through capture so the glyph closes as a travelling front.
+          const settleAt = 0.90 + p.startDelay * 0.34 + p.hueSeed * 0.012
           pT = smoothstep(releaseStart, settleAt, stage.transition)
           eyeReleaseT = Math.min(1, pT * 2)
         } else if (toEyeHandoff && eyeEntryDesign) {
@@ -492,17 +495,23 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
               cloudY = viewport.H * (0.40 + (cloudV - 0.5) * 0.28) + band * viewport.H * 0.055
             }
 
-            // A cubic with equal control points can pass through cloudX/Y at
-            // t=.5 while retaining a non-zero tangent there. That turns the
-            // ugly scatter plateau into one uninterrupted current from the
-            // corneal reservoir to the Home glyph.
-            const controlX = (cloudX - (atxFrom + atxTo) * 0.125) / 0.75
-            const controlY = (cloudY - (atyFrom + atyTo) * 0.125) / 0.75
+            // A quartic keeps the authored cloud crossing at t=.5, but gives
+            // the Home endpoint a duplicated final control point.  The old
+            // equal-control cubic retained a large endpoint velocity, so the
+            // last few percent collapsed a loose cloud into a glyph at once.
+            // This curve carries current through the middle and arrives with
+            // zero geometric velocity instead.
+            const controlX = (cloudX - atxFrom * 0.0625 - atxTo * 0.3125) / 0.625
+            const controlY = (cloudY - atyFrom * 0.0625 - atyTo * 0.3125) / 0.625
             const routeT = pT
             const routeInv = 1 - routeT
-            const fromWeight = routeInv * routeInv * routeInv
-            const controlWeight = 3 * routeInv * routeT
-            const toWeight = routeT * routeT * routeT
+            const routeT2 = routeT * routeT
+            const routeInv2 = routeInv * routeInv
+            const fromWeight = routeInv2 * routeInv2
+            const controlWeight = 4 * routeInv2 * routeInv * routeT
+              + 6 * routeInv2 * routeT2
+            const toWeight = 4 * routeInv * routeT2 * routeT
+              + routeT2 * routeT2
             atx = atxFrom * fromWeight
               + controlX * controlWeight
               + atxTo * toWeight
@@ -1104,6 +1113,23 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         const visualLock = smoothstep(0.26, 0.96, pT) * 0.54
         renderX = p.x + (atx - p.x) * visualLock
         renderY = p.y + (aty - p.y) * visualLock
+
+        if (eyeToHomeRoute) {
+          // Once captured, the glyph should still read as living material.
+          // A coherent travelling phase moves across neighbouring destination
+          // samples; it is render-only, so it does not destabilise the actual
+          // settling positions or reintroduce a geometry snap at commit.
+          const capture = smoothstep(0.62, 0.94, pT)
+          const finalQuiet = 1 - smoothstep(0.975, 1, pT) * 0.42
+          const compactFlowScale = compactViewport ? 0.64 : 1
+          const glyphPhase = t * 2.15
+            + p.ltxTo * 0.032
+            + p.ltyTo * 0.018
+            + p.hueSeed * 4.8
+          const glyphCurrent = capture * finalQuiet * compactFlowScale
+          renderX += Math.cos(glyphPhase) * (1.45 + p.hueSeed * 0.95) * glyphCurrent
+          renderY += Math.sin(glyphPhase * 0.82 + p.hueSeed * 2.1) * 0.82 * glyphCurrent
+        }
       }
 
       data[o++] = renderX
