@@ -1404,6 +1404,7 @@ export default function ClosingEye({
       exitProgressRef.current = 0;
       livingCycleStartedAt = warmTime - configRef.current.breathDuration * 1000;
       draw(warmTime, 16.7);
+      canvas.dataset.warmPipelines = "particle,aperture,radial,earth";
       externalEntranceProgressRef.current = previousEntrance;
       exitProgressRef.current = previousExit;
       // Replace the representative frame in the same task, before the
@@ -1413,6 +1414,7 @@ export default function ClosingEye({
 
     function prepareGpuStage() {
       if (cancelled) return;
+      canvas.dataset.gpuPrepareCount = String(Number(canvas.dataset.gpuPrepareCount ?? 0) + 1);
       // The viewport may have changed while the CPU field was being prepared.
       // Rebuild against the latest CSS geometry before binding any GL resource.
       applyResize();
@@ -1435,6 +1437,7 @@ export default function ClosingEye({
 
     function prepareCpuStage() {
       if (cancelled) return;
+      canvas.dataset.cpuPrepareCount = String(Number(canvas.dataset.cpuPrepareCount ?? 0) + 1);
       // Decode geography and build the deterministic object field separately
       // from shader compilation/upload. StrictMode can cancel this task before
       // either expensive stage begins.
