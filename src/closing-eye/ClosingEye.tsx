@@ -375,7 +375,6 @@ export default function ClosingEye({
   const dissolveDesignRef = useRef(dissolveDesign);
   const startSettledRef = useRef(startSettled);
   const activeRef = useRef(active);
-  const sessionIdRef = useRef(sessionId);
   const runtimeRef = useRef<{
     start: () => void;
     stop: () => void;
@@ -411,7 +410,6 @@ export default function ClosingEye({
   // passive ref update can expose one retained-canvas frame from the previous
   // route when the studio switches between entry and exit choreography.
   activeRef.current = active;
-  sessionIdRef.current = sessionId;
   exitProgressRef.current = clamp01(exitProgress);
   externalEntranceProgressRef.current = entranceProgress;
   dissolveDesignRef.current = dissolveDesign;
