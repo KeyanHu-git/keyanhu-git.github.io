@@ -62,16 +62,25 @@
 /* The eye carries the meaning; type closes the loop with three quiet exits. */
 .closing {
   position: absolute;
-  left: 63%;
+  /* Use the exact eye geometry: cx = 34.5vw and the inner/right corner sits
+     46.8% of eyeW from it. Equal 1.5rem insets on both sides preserve the
+     strict midpoint between that corner and the page rail's left edge. */
+  --eye-right-corner: calc(34.5vw + min(27.144vw, 54.288vh));
+  left: calc(var(--eye-right-corner) + 1.5rem);
+  right: calc(clamp(1.25rem, 2vw, 2rem) + 10.5rem + 1.5rem);
   top: 46%;
-  width: min(28vw, 430px);
+  width: auto;
   transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   pointer-events: auto;
 }
 
 .closingTitle {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 0.9rem;
   margin: 0 0 2.1rem;
   color: rgba(240, 238, 233, 0.9);
@@ -96,6 +105,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 0.8rem 1.65rem;
   font-family: var(--mono);
   font-size: 0.72rem;
