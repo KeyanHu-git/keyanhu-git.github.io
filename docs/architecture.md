@@ -1,245 +1,97 @@
-# personal-website / architecture
+# Personal website architecture
 
-Snapshot as of v9. The site is one page; "navigating" between sections is a flow-matching transition of a single particle cloud. HTML is an overlay; the particle canvas owns the visual identity.
+Updated: 2026-08-23
 
----
+## Product model
 
-## 1. Module dependency graph
+The public site is one full-viewport research stage, not a collection of separate
+pages. One particle field changes representation across four states:
 
-```
-                   ┌──────────────────────────────────────────┐
-                   │              src/main.tsx                │
-                   │  (React root, mounts <App/>)             │
-                   └──────────────────────────────────────────┘
-                                       │
-                                       ▼
-                   ┌──────────────────────────────────────────┐
-                   │              src/App.tsx                 │
-                   │  composes <BackgroundScene> + <PageStage>│
-                   │  + <TOC>, page-level click → next()      │
-                   └──────────────────────────────────────────┘
-                          │              │              │
-              ┌───────────┘              │              └───────────┐
-              ▼                          ▼                          ▼
-   ┌───────────────────┐     ┌────────────────────┐    ┌──────────────────┐
-   │ BackgroundScene   │     │     PageStage      │    │       TOC        │
-   │ (canvas + wheel,  │     │ (subtitle / meta / │    │ (right-edge nav, │
-   │  controller wire) │     │  links overlay)    │    │  click → goTo)   │
-   └───────────────────┘     └────────────────────┘    └──────────────────┘
-        │      │      │              │                          │
-        │      │      │              │                          │
-        │      │      ▼              ▼                          ▼
-        │      │     ┌──────────────────────────────────────────────┐
-        │      │     │           lib/pageController.ts              │
-        │      │     │  state machine: idle / release / settling    │
-        │      │     │  goTo / next / prev / subscribe              │
-        │      │     └──────────────────────────────────────────────┘
-        │      │              │
-        │      │              ▼
-        │      │     ┌────────────────────┐
-        │      │     │   lib/pages.ts     │  ← pure data: PAGES, nextPageId
-        │      │     └────────────────────┘
-        │      ▼
-        │     ┌──────────────────────────┐
-        │     │   lib/particleField.ts   │  ensureField / applyPage
-        │     │   (façade + per-page     │
-        │     │    TargetField cache)    │
-        │     └──────────────────────────┘
-        │              │            │
-        │              ▼            ▼
-        │     ┌────────────────┐  ┌──────────────────────┐
-        │     │ lib/textTargets│  │   lib/sceneStore.ts  │
-        │     │ buildTargetFld │  │   (handle holder)    │
-        │     │ + pretext      │  └──────────────────────┘
-        │     └────────────────┘            ▲
-        │                                   │
-        ▼                                   │
-   ┌──────────────────────────────────────┐ │
-   │           lib/particles.ts           │─┘
-   │  initParticles → ParticleHandle      │
-   │  (WebGL, FBO ping-pong, RAF)         │
-   └──────────────────────────────────────┘
-```
+1. `home` — Keyan Hu
+2. `multimodal` — Multimodal Generation
+3. `earth-observation` — Earth Observation
+4. `about` — Still Looking / the closing eye
 
-Notes:
+The HTML layer carries readable research evidence. The particle layer carries
+identity, continuity, and transition. Navigation changes state; it does not
+scroll the document to another section.
 
-- The graph is acyclic: only `particleField` and `BackgroundScene` reach into `sceneStore` to read the handle.
-- `particles.ts` does not know about pages, fields, or the controller — it only consumes a `TargetField` and a stage. Good.
-- `pages.ts` is leaf data. Good.
-- `pageController.ts` does not import the particle engine. It only emits state. `BackgroundScene` is what translates `(phase, phaseProgress)` into `applyPage(id, bind)`. Good separation.
-- `particleField.ts` reaches sideways into `sceneStore` rather than receiving a handle — see §3.
+## Runtime entry points
 
----
+`src/main.tsx` is the only browser entry.
 
-## 2. Public modules
+- `/` renders the public `App`.
+- `/research-lab` renders the research-layout studio in development only.
+- `/research-preview` renders the studio preview in development only.
+- `/mobile-lab` renders the responsive-visualization studio in development only.
+- `/transition-lab` renders the transition studio in development only.
 
-### `lib/pages.ts`
+The laboratory modules are construction tools. They are excluded from production
+by the `import.meta.env.DEV` branches and must not be treated as abandoned code.
 
-Pure data + tiny helper.
+## Main composition
 
-- `PageId = 'home' | 'work-01' | 'work-02' | 'about'`
-- `PAGES: PageDef[]` — single source of truth for routing, titles, subtitles, meta, outbound links.
-- `nextPageId(current, dir)` — circular index step.
+`App.tsx` coordinates four surfaces:
 
-Consumers: `pageController`, `particleField`, `BackgroundScene`, `PageStage`, `TOC`.
+- `BackgroundScene` owns the main particle engine and particle target fields.
+- `PageStage` renders readable page content and publication media.
+- `TOC` exposes the four-state navigation.
+- `FinalEyeScene` lazy-loads the independent closing-eye renderer only when the
+  fourth state is approached.
 
-### `lib/pageController.ts`
+`experienceController` owns the boot → name hold → entered sequence.
+`pageController` owns all state-to-state transitions after entry.
+Click, wheel, and touch input are normalized in `flow/input.ts` and sent to the
+same page controller.
 
-Single tiny event bus + finite state machine. No React.
+## Particle system
 
-- `init() / dispose()` — owns one RAF loop driving phase timing.
-- `goTo(id, opts?) / next(opts?) / prev(opts?)` — public triggers.
-- `subscribe(listener)` — called every tick with the new state.
-- `getState() / getDisplayedPage()` — read helpers.
-- State: `{ currentId, pendingId, phase, phaseProgress, speedMultiplier }`.
-- Phases: `idle` → `release` (drift) → `settling` (re-bind) → `idle`.
+`engine/particles.ts` initializes and owns the WebGL particle handle.
+`BackgroundScene` keeps that handle local, prebuilds each page's target field,
+subscribes to the page controller, rebuilds text targets after meaningful viewport
+changes, and suspends rendering while the document is hidden.
 
-Consumers: `BackgroundScene` (drives particles + listens for wheel), `PageStage` (HTML overlay opacity), `TOC` (active dot), `App` (page-level click → next).
+The active rendering pipeline is organized under:
 
-### `lib/particles.ts`
+- `engine/core` — shared types, coordinates, and constants.
+- `engine/pools` — particle allocation, palette, and title-field state.
+- `engine/presets` — authored target fields for text and the eye handoff.
+- `engine/transport` — target assignment and transport planning.
+- `engine/motion` — butterfly motion and trajectories.
+- `engine/butterfly` — butterfly anatomy and target construction.
+- `engine/render` — per-frame forces, interaction, wake, and drawing.
+- `engine/gpu` — WebGL programs, framebuffers, and shaders.
 
-WebGL engine. Owns the canvas, RAF, FBO ping-pong, particle sim, target binding.
+The fourth state does not reuse an old full-page eye target. Main-field particles
+move into an invisible handoff reservoir while `closing-eye` renders the detailed
+eye, iris, eyelids, muscle field, pupil, and Earth reflection.
 
-- `initParticles(canvas) → ParticleHandle`
-- `ParticleHandle`:
-  - `setStage({cx?, cy?, bind?, field?})` — drive position centre + binding strength + which TargetField to converge to.
-  - `setScrollVelocity(dy)` — modulates fade aggressiveness during scroll transitions.
-  - `setVisibility(v)` — global fade (currently always 1; the off-screen-pause is `setActive`).
-  - `setActive(bool)` — fully suspend/resume the RAF loop.
-  - `dispose()` — tear everything down.
-- Fallback: when `getContext('webgl')` returns null, the canvas gets a CSS radial gradient and the handle becomes a no-op shim.
+## Content and research media
 
-Consumers: `BackgroundScene` (creates + disposes), `particleField` (calls `setStage`).
+`content/pages.ts` is the single source of truth for page order, text, papers,
+authors, dates, venues, links, and representative media.
 
-### `lib/textTargets.ts`
+`ResearchPage` renders the two research directions.
+`PaperMediaStack` is shared by production and the research lab; changes to paper
+media behavior must be made there rather than duplicated in a lab-only component.
 
-Pure async function: render text to an offscreen canvas, sample alpha pixels, return a `TargetField` of (x, y) targets.
+## Transition ownership
 
-- `buildTargetField(opts) → Promise<TargetField>`
-- Awaits `document.fonts.ready` once before rasterising (guards font-not-loaded ghosting).
-- Uses `@chenglou/pretext` for layout metrics but re-measures with `ctx.measureText` for actual glyph placement.
+`flow/pageController.ts` emits one continuous `progress` value for each route.
+`flow/particleStageResolver.ts` converts controller state into particle-engine
+stage parameters. Route-specific visual motion belongs to the particle renderer or
+the closing-eye renderer, not to extra page-level timers.
 
-Consumer: `particleField`.
+The closing route timings shared by production and the transition lab live in
+`flow/finalSceneTiming.ts`. The lab may scrub these clocks, but it must not carry
+a separate production implementation.
 
-### `lib/particleField.ts`
+## Source-of-truth rules
 
-Façade over `textTargets` + `sceneStore` so `BackgroundScene` doesn't have to thread plumbing.
+- Public behavior must have one implementation shared with its laboratory.
+- Experimental controls may be development-only; visual components should be shared.
+- Generated files (`dist`, `*.tsbuildinfo`, compiled Vite config) are not source.
+- Historical screenshots, abandoned prototypes, and superseded documentation belong
+  outside the active worktree archive.
+- Any architecture change must update this document in the same accepted revision.
 
-- `ensureField(id)` — memoised TargetField per page id.
-- `applyPage(id, bind)` — pull the cached field + push it onto the engine via `useSceneStore.getState().handle`.
-- `invalidateCache()` — used by no one yet (would be needed on resize > 30% — not wired).
-
-Consumer: `BackgroundScene`.
-
-### `lib/sceneStore.ts`
-
-Hand-rolled singleton holding `{ handle: ParticleHandle | null }`. Two-call surface: `setHandle`, `getState`. `subscribe` exists but is unused.
-
-Consumers: `BackgroundScene` (writes handle on mount), `particleField` (reads handle to call `setStage`).
-
-This is the one place the dependency graph "phones home" instead of passing references — see review notes.
-
-### `components/BackgroundScene.tsx`
-
-Glue. Mounts canvas, calls `initParticles`, prebuilds every page's field, wires `pageController` updates → `applyPage(id, bind)`, listens to `wheel` for scroll-driven `next/prev`, pauses on `visibilitychange`.
-
-### `components/PageStage.tsx`
-
-HTML overlay: subtitle / meta / outbound links. Pulls page def from `PAGES` by `state.currentId`. Opacity tracks the same release/settling ramp as `bind`.
-
-### `components/TOC.tsx`
-
-Right-edge nav. Reads `PAGES` for entries, calls `pageController.goTo(id)` on click, disables clicks while transitioning.
-
----
-
-## 3. How to add a new page
-
-1. Append to `PAGES` in `src/lib/pages.ts`:
-
-```ts
-{
-  id: 'work-03',
-  tocLabel: '05  Subspace',
-  title: 'Subspace',
-  italic: true,
-  subtitle: 'Shared latent geometry across<br>conditioning modalities.',
-  meta: '// NeurIPS 2026 · first author',
-  links: [{ label: 'arXiv', href: 'https://arxiv.org/abs/...' }]
-}
-```
-
-2. Widen `PageId` in the same file:
-
-```ts
-export type PageId = 'home' | 'work-01' | 'work-02' | 'work-03' | 'about'
-```
-
-3. Pre-build the field. Add the id to the `Promise.all` in `BackgroundScene.tsx`:
-
-```ts
-await Promise.all([
-  ensureField('home'),
-  ensureField('work-01'),
-  ensureField('work-02'),
-  ensureField('work-03'),
-  ensureField('about')
-])
-```
-
-(or replace the explicit list with `PAGES.map((p) => ensureField(p.id))` — currently the only place that hard-codes the ids.)
-
-That's it. `nextPageId` is array-driven, `TOC` is array-driven, `PageStage` lookups by id, `particleField` caches by id.
-
-## 4. How to add a new interaction trigger
-
-Anything that wants to switch pages just calls one of:
-
-```ts
-import { pageController } from './lib/pageController'
-
-pageController.goTo('work-02')             // arbitrary jump
-pageController.next({ speed: 1.6 })        // forward, sped up
-pageController.prev()                      // backward
-```
-
-Examples already in the codebase:
-
-- `App.tsx` — page-level mouse click → `pageController.next()`
-- `BackgroundScene.tsx` — `wheel` event → `next/prev` with `speed` from `deltaY`
-- `TOC.tsx` — button click → `goTo(id)`
-
-To add e.g. keyboard navigation:
-
-```ts
-// inside a useEffect in App.tsx
-const onKey = (e: KeyboardEvent) => {
-  if (e.key === 'ArrowDown' || e.key === 'PageDown') pageController.next()
-  if (e.key === 'ArrowUp'   || e.key === 'PageUp')   pageController.prev()
-}
-window.addEventListener('keydown', onKey)
-return () => window.removeEventListener('keydown', onKey)
-```
-
-To observe page state from a new component:
-
-```ts
-const [s, setS] = useState(pageController.getState())
-useEffect(() => pageController.subscribe(setS), [])
-// s.currentId, s.phase, s.phaseProgress, s.pendingId
-```
-
-## 5. Lifecycle invariants
-
-- `pageController.init()` is called exactly once, by `BackgroundScene`'s mount effect, *after* all fields are pre-built. `goTo` before `init` is silently safe (it sets state but no RAF advances it until `init` fires).
-- `useSceneStore.setHandle(h)` happens on mount; `setHandle(null)` on unmount. Any `applyPage` between unmount and remount is a no-op.
-- `setStage({ field })` is idempotent — the engine only reshuffles particle target assignments when `field !== lastFieldRef` (identity, not value).
-- WebGL-unavailable: `initParticles` returns a no-op shim and paints a CSS gradient. All upstream code (`applyPage`, controller, etc.) continues to function; nothing crashes.
-
----
-
-## 6. Tested / known boundaries
-
-- Font load race: `buildTargetField` awaits `document.fonts.ready` before rasterising. Pre-build happens after this gate, before `pageController.init()` runs, so we never render a transition against an unloaded font.
-- Resize: `particles.ts` re-creates FBOs and re-randomises particle homes on `ResizeObserver`. `TargetField` is **not** rebuilt on resize — large viewport changes will leave text slightly off-centre until a hard reload. (Acceptable for a single-page portfolio; document if you change layout.)
-- DPR is captured at init, not at resize. Same caveat as above.

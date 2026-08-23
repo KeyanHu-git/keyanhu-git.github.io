@@ -323,7 +323,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // as a wave rather than a synchronous snap.
       let pT = 0
       let eyeReleaseT = 0
-      let eyeGatherT = 0
       if (inFlight) {
         if (eyeToHomeRoute) {
           // One continuous travel parameter carries each particle all the
@@ -334,7 +333,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           const settleAt = 0.91 + p.startDelay * 0.12
           pT = smoothstep(releaseStart, settleAt, stage.transition)
           eyeReleaseT = Math.min(1, pT * 2)
-          eyeGatherT = Math.max(0, (pT - 0.5) * 2)
         } else if (toEyeHandoff && eyeEntryDesign) {
           const sourceU = cf ? Math.max(0, Math.min(1, p.ltxFrom / Math.max(1, cf.width))) : 0.5
           const sourceV = cf ? Math.max(0, Math.min(1, p.ltyFrom / Math.max(1, cf.height))) : 0.5
@@ -821,7 +819,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // In-flight energy boost — title only (butterfly has its own life)
       if (inFlight && isTitle) {
         const motion = pT * (1 - pT) * 4
-        energy = Math.min(1.0, energy + motion * 0.28)
+        // On 04 -> 01, spatial compression already concentrates thousands
+        // of additive samples into the glyph strokes. Keeping the generic
+        // motion flare here made kinetic energy and optical density peak at
+        // the same instant, which read as a one-frame exposure jump.
+        const motionLift = eyeToHomeRoute
+          ? motion * 0.07 * (1 - smoothstep(0.62, 0.90, stage.transition))
+          : motion * 0.28
+        energy = Math.min(1.0, energy + motionLift)
       }
 
       // A pointer pass leaves a short-lived material memory along the
@@ -1000,10 +1005,18 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           // Light returns only after particles have begun gathering as text.
           const disperseInk = smoothstep(0.18, 0.50, eyeReleaseT) *
             (1 - smoothstep(0.50, 0.96, eyeReleaseT)) * 0.13
-          const gatherInk = smoothstep(0.16, 0.92, eyeGatherT)
+          // Keep total luminous energy stable while the current compresses
+          // into dense letter strokes. A route-wide exposure envelope owns
+          // the large-scale brightness; the per-particle term only preserves
+          // the staggered gathering texture. Both reach exactly 1 at commit,
+          // so the settled Home field cannot pop brighter afterwards.
+          const particleGather = smoothstep(0.44, 0.96, pT)
+          const gatherExposure = smoothstep(0.66, 1, stage.transition)
+          const gatherInk = gatherExposure * (0.28 + particleGather * 0.72)
           const homeRelease = Math.max(disperseInk, gatherInk)
           alpha *= inFlight ? homeRelease : 0
-          drawSize *= 0.54 + homeRelease * 0.46
+          const materialSettle = smoothstep(0.70, 1, stage.transition)
+          drawSize *= 0.56 + materialSettle * 0.44
           if (inFlight && stage.dissolveDesign !== 'baseline') {
             const releasePulse = Math.sin(Math.min(1, eyeReleaseT) * Math.PI)
             const migration = smoothstep(0.10, 0.92, eyeReleaseT)
