@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EyeParticleRenderer, type EyeRenderFrame } from "./EyeParticleRenderer";
 import { EARTH_COAST_COORDINATES, EARTH_GEOGRAPHY_MAX_DETAIL, EARTH_LAND_COORDINATES, EARTH_LIGHT_COORDINATES } from "./earthGeographyData";
 import { FINAL_EYE_ENTRANCE_SECONDS } from "../flow/finalSceneTiming";
@@ -441,7 +441,7 @@ export default function ClosingEye({
     else runtimeRef.current?.stop();
   }, [active]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     sessionIdRef.current = sessionId;
     runtimeRef.current?.resetSession();
   }, [sessionId]);
@@ -453,9 +453,7 @@ export default function ClosingEye({
   useEffect(() => {
     const canvas = canvasRef.current!;
     if (!canvas) return;
-    let renderer = EyeParticleRenderer.create(canvas);
-    if (!renderer) return;
-    if (rendererLabelRef.current) rendererLabelRef.current.textContent = renderer.mode === "gpu" ? "gpu field" : "cpu fallback";
+    let renderer: ReturnType<typeof EyeParticleRenderer.create> = null;
 
     let width = 0;
     let height = 0;
@@ -521,8 +519,7 @@ export default function ClosingEye({
     const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let introStartedAt = performance.now();
-    let sessionSeed = sessionId;
-    let blinkRand = seeded(91827 + sessionSeed * 97);
+    let blinkRand = seeded(91827);
     let observedBlinkRequest = blinkRequestRef.current;
     let blinkStartedAt = Number.NEGATIVE_INFINITY;
     let queuedBlinkAt = Number.POSITIVE_INFINITY;
@@ -1311,9 +1308,10 @@ export default function ClosingEye({
     }
 
     function resetSession() {
-      sessionSeed = sessionIdRef.current;
       introStartedAt = performance.now();
-      blinkRand = seeded(91827 + sessionSeed * 97);
+      // Production has always used a fixed authored blink sequence. A route
+      // session resets time, not the material choreography.
+      blinkRand = seeded(91827);
       observedBlinkRequest = blinkRequestRef.current;
       blinkStartedAt = Number.NEGATIVE_INFINITY;
       queuedBlinkAt = Number.POSITIVE_INFINITY;
@@ -1327,6 +1325,7 @@ export default function ClosingEye({
       pointer.targetY = 0;
       lastTickTime = introStartedAt;
       pausedFrameDrawn = false;
+      if (renderer) draw(introStartedAt, 16.7);
     }
 
     function move(event: PointerEvent) {
@@ -1364,29 +1363,93 @@ export default function ClosingEye({
       if (!renderer) return;
       renderer.resize(canvas.width, canvas.height);
       renderer.upload(interiorPoints, lidPoints, globePoints);
-      draw(performance.now(), 16.7);
+      warmAllPipelines();
       canvas.dataset.runtimeState = "ready-paused";
       if (activeRef.current && pageVisible) start();
     }
 
-    const observer = new ResizeObserver(resize);
-    observer.observe(canvas);
-    window.addEventListener("pointermove", move, { passive: true });
-    document.addEventListener("visibilitychange", visibilityChanged);
-    canvas.addEventListener("webglcontextlost", contextLost);
-    canvas.addEventListener("webglcontextrestored", contextRestored);
-    applyResize();
-    // Submit one fully representative hidden frame while the ancestor layer is
-    // transparent. This pays the driver's first-draw cost before the authored
-    // handoff without leaving a second animation loop running in the dark.
-    draw(performance.now(), 16.7);
-    canvas.dataset.runtimeState = "ready-paused";
-    runtimeRef.current = { start, stop, resetSession, rebuild };
-    resetSession();
-    if (activeRef.current) start();
+    let cancelled = false;
+    let observer: ResizeObserver | null = null;
+    let cancelScheduledStage = () => {};
+
+    function scheduleIdleStage(task: () => void, timeoutMs: number) {
+      let finished = false;
+      const idleWindow = window as typeof window & {
+        requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      let idleId: number | undefined;
+      const timeoutId = window.setTimeout(run, timeoutMs);
+      function run() {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(timeoutId);
+        if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId);
+        if (!cancelled) task();
+      }
+      idleId = idleWindow.requestIdleCallback?.(run, { timeout: timeoutMs });
+      return () => {
+        finished = true;
+        window.clearTimeout(timeoutId);
+        if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId);
+      };
+    }
+
+    function warmAllPipelines() {
+      if (!renderer) return;
+      const warmTime = performance.now();
+      const previousEntrance = externalEntranceProgressRef.current;
+      const previousExit = exitProgressRef.current;
+      externalEntranceProgressRef.current = 1;
+      exitProgressRef.current = 0;
+      livingCycleStartedAt = warmTime - configRef.current.breathDuration * 1000;
+      draw(warmTime, 16.7);
+      externalEntranceProgressRef.current = previousEntrance;
+      exitProgressRef.current = previousExit;
+      // Replace the representative frame in the same task, before the
+      // transparent host can ever be composited.
+      resetSession();
+    }
+
+    function prepareGpuStage() {
+      if (cancelled) return;
+      // The viewport may have changed while the CPU field was being prepared.
+      // Rebuild against the latest CSS geometry before binding any GL resource.
+      applyResize();
+      renderer = EyeParticleRenderer.create(canvas);
+      if (!renderer) return;
+      if (rendererLabelRef.current) rendererLabelRef.current.textContent = renderer.mode === "gpu" ? "gpu field" : "cpu fallback";
+      renderer.resize(canvas.width, canvas.height);
+      renderer.upload(interiorPoints, lidPoints, globePoints);
+      warmAllPipelines();
+      canvas.dataset.runtimeState = "ready-paused";
+      runtimeRef.current = { start, stop, resetSession, rebuild };
+      observer = new ResizeObserver(resize);
+      observer.observe(canvas);
+      window.addEventListener("pointermove", move, { passive: true });
+      document.addEventListener("visibilitychange", visibilityChanged);
+      canvas.addEventListener("webglcontextlost", contextLost);
+      canvas.addEventListener("webglcontextrestored", contextRestored);
+      if (activeRef.current) start();
+    }
+
+    function prepareCpuStage() {
+      if (cancelled) return;
+      // Decode geography and build the deterministic object field separately
+      // from shader compilation/upload. StrictMode can cancel this task before
+      // either expensive stage begins.
+      getEarthGeography();
+      applyResize();
+      cancelScheduledStage = scheduleIdleStage(prepareGpuStage, activeRef.current ? 0 : 600);
+    }
+
+    canvas.dataset.runtimeState = "preparing-cpu";
+    cancelScheduledStage = scheduleIdleStage(prepareCpuStage, activeRef.current ? 0 : 600);
     return () => {
+      cancelled = true;
+      cancelScheduledStage();
       runtimeRef.current = null;
-      observer.disconnect();
+      observer?.disconnect();
       window.removeEventListener("pointermove", move);
       document.removeEventListener("visibilitychange", visibilityChanged);
       canvas.removeEventListener("webglcontextlost", contextLost);

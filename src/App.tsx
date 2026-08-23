@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import BackgroundScene from './components/BackgroundScene'
 import FinalEyeScene, { preloadFinalEyeScene } from './components/FinalEyeScene'
 import PageStage from './components/PageStage'
@@ -46,8 +46,6 @@ export default function App() {
   const entered = debug || experience.phase === 'entered'
   const closingPresent = page.currentId === 'about' || page.toId === 'about'
   const [closingPrepared, setClosingPrepared] = useState(false)
-  const [closingSessionId, setClosingSessionId] = useState(0)
-  const wasTargetingAboutRef = useRef(false)
   const closingExitProgress = page.currentId === 'about' && page.toId
     ? loopEyeExitProgress(page.progress)
     : 0
@@ -122,11 +120,6 @@ export default function App() {
   useEffect(() => {
     if (debug) return
     if (page.toId === 'about' && !closingPrepared) setClosingPrepared(true)
-    const targetingAbout = page.toId === 'about'
-    if (targetingAbout && !wasTargetingAboutRef.current) {
-      setClosingSessionId((value) => value + 1)
-    }
-    wasTargetingAboutRef.current = targetingAbout
   }, [debug, closingPrepared, page.toId])
 
   if (debug) {
@@ -148,7 +141,7 @@ export default function App() {
         prepare={closingPrepared || closingPresent}
         visible={closingPresent}
         active={closingActive}
-        sessionId={closingSessionId}
+        sessionId={page.eyeSessionId}
         exitProgress={closingExitProgress}
         entranceProgress={eyeEntranceProgress}
         opacity={eyeEntranceOpacity}

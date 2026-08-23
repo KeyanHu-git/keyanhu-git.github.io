@@ -30,6 +30,8 @@ export interface PageState {
   progress: number
   /** Clamped to [0.7, 2.6]; >1 speeds up phase durations. */
   speedMultiplier: number
+  /** Monotonic authored-session id, incremented synchronously when page 04 is requested. */
+  eyeSessionId: number
 }
 
 const TRANSITION_MS_BASE = 1320
@@ -58,7 +60,8 @@ const store = tinyStore<PageState>({
   toId: null,
   phase: 'idle',
   progress: 0,
-  speedMultiplier: 1
+  speedMultiplier: 1,
+  eyeSessionId: 0,
 })
 
 let raf = 0
@@ -193,6 +196,7 @@ export const pageController = {
       toId: id,
       phase: 'transitioning',
       progress: 0,
+      eyeSessionId: id === 'about' ? s.eyeSessionId + 1 : s.eyeSessionId,
       speedMultiplier: Math.max(0.7, Math.min(2.6, opts.speed ?? 1))
     })
     return true
