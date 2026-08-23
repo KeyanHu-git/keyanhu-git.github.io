@@ -88,7 +88,7 @@ export const PAGES: PageDef[] = [
       {
         id: 'pscnet',
         title: 'Progressive Scale Convolutional Network for Spatio-Temporal Downscaling of Soil Moisture: A Case Study over the Tibetan Plateau',
-        published: '2025-10',
+        published: '2026-06',
         authors: ['Ziyu Zhou', 'Keyan Hu', 'Ling Zhang', 'Zhaohui Xue', 'Yutian Fang', 'Yusha Zheng'],
         venue: 'Journal of Hydrology',
         role: 'co-first author',
