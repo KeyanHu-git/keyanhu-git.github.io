@@ -581,7 +581,12 @@ export default function ClosingEye({
           flowGain: marginBand ? 0.1 : volumeBand ? 0.2 : 0.3,
           latentX,
           latentY,
-          revealAt: 0.31 + Math.min(t, 1 - t) * 0.13 + rand() * 0.045,
+          // Two opposed currents sketch the aperture before its corners are
+          // stitched: upper lid travels outer -> inner, lower lid travels
+          // inner -> outer. This avoids a uniformly resolving closed ring.
+          revealAt: upper
+            ? 0.18 + t * 0.105 + rand() * 0.04
+            : 0.245 + (1 - t) * 0.09 + rand() * 0.04,
         });
       }
 
@@ -651,7 +656,8 @@ export default function ClosingEye({
           flowGain: 0.16 + layerIndex * 0.07,
           latentX,
           latentY,
-          revealAt: 0.35 + Math.min(t, 1 - t) * 0.12 + layerIndex * 0.025 + rand() * 0.05,
+          revealAt: (upper ? 0.275 + t * 0.08 : 0.34 + (1 - t) * 0.07)
+            + layerIndex * 0.025 + rand() * 0.045,
         });
       }
 
@@ -704,7 +710,7 @@ export default function ClosingEye({
           flowGain: 0.22 + lane * 0.035,
           latentX: point.x + Math.cos(latentPhase) * eyeW * (0.035 + rand() * 0.035),
           latentY: point.y + Math.sin(latentPhase) * eyeH * (0.055 + rand() * 0.045),
-          revealAt: 0.23 + u * 0.025 + rand() * 0.035,
+          revealAt: 0.405 + u * 0.025 + rand() * 0.035,
         });
       }
 
@@ -753,7 +759,7 @@ export default function ClosingEye({
           flowGain: 0.18 + lane * 0.03,
           latentX: point.x + Math.cos(latentPhase) * eyeW * (0.026 + rand() * 0.025),
           latentY: point.y + Math.sin(latentPhase) * eyeH * (0.042 + rand() * 0.034),
-          revealAt: 0.265 + u * 0.03 + rand() * 0.035,
+          revealAt: 0.425 + u * 0.03 + rand() * 0.035,
         });
       }
 
@@ -1090,7 +1096,7 @@ export default function ClosingEye({
       // a tiny complete ellipse before the eye had any volume. The eye now
       // enters as two separated, living lid currents and gains closure only
       // after the anatomy is already recognisable.
-      const opening = reducedMotion ? 1 : smootherStep((entranceProgress - 0.11) / 0.38);
+      const opening = reducedMotion ? 1 : smootherStep((entranceProgress - 0.02) / 0.42);
       const settleProgress = clamp01((entranceProgress - 0.62) / 0.1);
       const openingSettle = reducedMotion ? 0 : Math.sin(settleProgress * Math.PI) * 0.022;
       const entranceClosure = clamp01((1 - opening) * 0.78 + openingSettle);

@@ -1469,7 +1469,8 @@ class CanvasEyeFallbackRenderer {
       }
       const twinkle = 0.94 + Math.sin(frame.time * 0.00055 + dot.phase) * 0.06;
       const layerGain = iris ? frame.irisGlow : lid ? 1.18 : 1;
-      const revealGain = lid ? 0.055 + formation * 0.945 : formation * frame.interiorReveal;
+      const lidMaterialReveal = smoothUnit(formation / 0.82);
+      const revealGain = lid ? lidMaterialReveal : formation * frame.interiorReveal;
       const flowLift = lid ? 1 + flowPulse * (dot.flowGain ?? 0) * frame.muscleFlow * (0.72 + articulatedBlink * 0.28) : 1;
       const opticalGain = 1 + (1 - frame.particleScale) * 0.42;
       const alpha = Math.min(1, dot.alpha * frame.brightness * layerGain * twinkle * revealGain * (lid ? 1 + articulatedBlink * 0.16 : 1) * flowLift * opticalGain) * exitVisibility * (1 + energyBloom * 0.42);
