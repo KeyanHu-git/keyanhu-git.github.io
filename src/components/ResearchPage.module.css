@@ -18,7 +18,7 @@
 
 .subtitle {
   position: absolute;
-  top: calc(var(--research-title-y) + clamp(4.7rem, 7.2vw, 6.7rem));
+  top: calc(var(--research-title-y) + clamp(3.2rem, 5.5vw, 5.2rem));
   left: 50%;
   width: min(76vw, 760px);
   margin: 0;
@@ -268,7 +268,7 @@
 
 @media (max-height: 700px) and (min-width: 768px) {
   .subtitle {
-    top: calc(var(--research-title-y) + 4.65rem);
+    top: calc(var(--research-title-y) + 3.4rem);
   }
 
   .paperViewport {
