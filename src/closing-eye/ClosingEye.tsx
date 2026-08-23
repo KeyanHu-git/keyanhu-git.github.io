@@ -1414,6 +1414,7 @@ export default function ClosingEye({
 
     function prepareGpuStage() {
       if (cancelled) return;
+      const stageStartedAt = performance.now();
       canvas.dataset.gpuPrepareCount = String(Number(canvas.dataset.gpuPrepareCount ?? 0) + 1);
       // The viewport may have changed while the CPU field was being prepared.
       // Rebuild against the latest CSS geometry before binding any GL resource.
@@ -1432,17 +1433,20 @@ export default function ClosingEye({
       document.addEventListener("visibilitychange", visibilityChanged);
       canvas.addEventListener("webglcontextlost", contextLost);
       canvas.addEventListener("webglcontextrestored", contextRestored);
+      canvas.dataset.gpuPrepareMs = (performance.now() - stageStartedAt).toFixed(2);
       if (activeRef.current) start();
     }
 
     function prepareCpuStage() {
       if (cancelled) return;
+      const stageStartedAt = performance.now();
       canvas.dataset.cpuPrepareCount = String(Number(canvas.dataset.cpuPrepareCount ?? 0) + 1);
       // Decode geography and build the deterministic object field separately
       // from shader compilation/upload. StrictMode can cancel this task before
       // either expensive stage begins.
       getEarthGeography();
       applyResize();
+      canvas.dataset.cpuPrepareMs = (performance.now() - stageStartedAt).toFixed(2);
       cancelScheduledStage = scheduleIdleStage(prepareGpuStage, activeRef.current ? 0 : 600);
     }
 
