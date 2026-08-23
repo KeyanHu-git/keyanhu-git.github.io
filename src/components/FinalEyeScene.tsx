@@ -1,6 +1,9 @@
 import { lazy, memo, Suspense } from 'react'
 import styles from './FinalEyeScene.module.css'
-import type { DissolveDesign } from '../flow/dissolveDesign'
+import {
+  DEFAULT_DISSOLVE_DESIGN,
+  type DissolveDesign,
+} from '../flow/dissolveDesign'
 
 const loadClosingEye = () => import('../closing-eye/ClosingEye')
 const StableClosingEye = memo(lazy(loadClosingEye))
@@ -13,7 +16,7 @@ export default function FinalEyeScene({
   present,
   exitProgress,
   startSettled = false,
-  dissolveDesign,
+  dissolveDesign = DEFAULT_DISSOLVE_DESIGN,
   entranceProgress,
   opacity,
 }: {

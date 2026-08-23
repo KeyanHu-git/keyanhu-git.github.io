@@ -7,7 +7,12 @@ import { pageController, type PageState } from '../flow/pageController'
 import { resolveParticleStage } from '../flow/particleStageResolver'
 import { PAGES, type PageId, type PageDef } from '../content/pages'
 import styles from './BackgroundScene.module.css'
-import type { DissolveDesign, EyeEntryDesign } from '../flow/dissolveDesign'
+import {
+  DEFAULT_DISSOLVE_DESIGN,
+  DEFAULT_EYE_ENTRY_DESIGN,
+  type DissolveDesign,
+  type EyeEntryDesign,
+} from '../flow/dissolveDesign'
 
 /**
  * Owner of the particle engine.
@@ -67,8 +72,8 @@ export default function BackgroundScene({
   researchAnchorYRatio,
   researchTitleScale = 1,
   historyResetToken,
-  dissolveDesign,
-  eyeEntryDesign,
+  dissolveDesign = DEFAULT_DISSOLVE_DESIGN,
+  eyeEntryDesign = DEFAULT_EYE_ENTRY_DESIGN,
 }: {
   entered?: boolean
   /** Optically lifts the two research-direction title fields. */
@@ -77,9 +82,9 @@ export default function BackgroundScene({
   researchTitleScale?: number
   /** DEV studio hook: clear feedback trails when a timeline moves backward. */
   historyResetToken?: number
-  /** DEV transition studio: compare authored 04 -> 01 material languages. */
+  /** Authored 04 -> 01 material language; the studio may override it. */
   dissolveDesign?: DissolveDesign
-  /** DEV transition studio: compare 03 -> 04 title-release languages. */
+  /** Authored 03 -> 04 title release; the studio may override it. */
   eyeEntryDesign?: EyeEntryDesign
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
