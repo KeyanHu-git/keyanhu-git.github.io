@@ -407,6 +407,16 @@ export default function ClosingEye({
   const [reference, setReference] = useState(false);
   const [panel, setPanel] = useState(true);
 
+  // Motion inputs must be current before the session layout effect runs. A
+  // passive ref update can expose one retained-canvas frame from the previous
+  // route when the studio switches between entry and exit choreography.
+  activeRef.current = active;
+  sessionIdRef.current = sessionId;
+  exitProgressRef.current = clamp01(exitProgress);
+  externalEntranceProgressRef.current = entranceProgress;
+  dissolveDesignRef.current = dissolveDesign;
+  startSettledRef.current = startSettled;
+
   useEffect(() => {
     configRef.current = { detail, brightness, breath, breathDuration, muscleFlow, flowSpeed, irisGlow, earth, globeSpeed, earthX, earthY, earthScale, earthLift, earthGrain, blinkPose, blinkDuration, entranceDuration };
   }, [detail, brightness, breath, breathDuration, muscleFlow, flowSpeed, irisGlow, earth, globeSpeed, earthX, earthY, earthScale, earthLift, earthGrain, blinkPose, blinkDuration, entranceDuration]);
@@ -420,29 +430,11 @@ export default function ClosingEye({
   }, [paused]);
 
   useEffect(() => {
-    exitProgressRef.current = clamp01(exitProgress);
-  }, [exitProgress]);
-
-  useEffect(() => {
-    externalEntranceProgressRef.current = entranceProgress;
-  }, [entranceProgress]);
-
-  useEffect(() => {
-    dissolveDesignRef.current = dissolveDesign;
-  }, [dissolveDesign]);
-
-  useEffect(() => {
-    startSettledRef.current = startSettled;
-  }, [startSettled]);
-
-  useEffect(() => {
-    activeRef.current = active;
     if (active) runtimeRef.current?.start();
     else runtimeRef.current?.stop();
   }, [active]);
 
   useLayoutEffect(() => {
-    sessionIdRef.current = sessionId;
     runtimeRef.current?.resetSession();
   }, [sessionId]);
 
@@ -1397,6 +1389,12 @@ export default function ClosingEye({
 
     function warmAllPipelines() {
       if (!renderer) return;
+      if (renderer.mode !== "gpu") {
+        canvas.dataset.warmPipelines = "canvas2d";
+        lastStudioUpdateAt = 0;
+        resetSession();
+        return;
+      }
       const warmTime = performance.now();
       const previousEntrance = externalEntranceProgressRef.current;
       const previousExit = exitProgressRef.current;
@@ -1409,6 +1407,7 @@ export default function ClosingEye({
       exitProgressRef.current = previousExit;
       // Replace the representative frame in the same task, before the
       // transparent host can ever be composited.
+      lastStudioUpdateAt = 0;
       resetSession();
     }
 
