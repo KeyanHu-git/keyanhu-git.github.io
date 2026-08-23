@@ -26,7 +26,8 @@
   left: 50%;
   top: calc(42% + min(13vw, 200px) * 0.46);
   width: min(90vw, 720px);
-  transform: translateX(-50%);
+  /* Give the particle name one quiet breath before the supporting copy. */
+  transform: translate(-50%, clamp(12px, 1.6vh, 18px));
   text-align: center;
   pointer-events: none;
 }
