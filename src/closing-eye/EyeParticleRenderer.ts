@@ -346,7 +346,11 @@ void main() {
   // as display flicker. The slower, global ocular breath remains dominant.
   float twinkle = 0.94 + twinkleWave * 0.06;
   float layerGain = iris ? u_irisGlow : lid ? 1.18 : 1.0;
-  float revealGain = lid ? 0.055 + formation * 0.945 : formation * u_interiorReveal;
+  // Do not expose the complete latent lid reservoir before formation. Even a
+  // five-percent floor traced the whole closed aperture and read as a false
+  // ellipse. Each filament now earns its visibility as it resolves.
+  float lidMaterialReveal = smootherStep(formation / 0.82);
+  float revealGain = lid ? lidMaterialReveal : formation * u_interiorReveal;
   float blinkTension = lid ? 1.0 + articulatedBlink * 0.16 : 1.0;
   float flowLift = lid ? 1.0 + flowPulse * a_flow.w * u_flowAmount * (0.72 + articulatedBlink * 0.28) : 1.0;
   float opticalGain = 1.0 + (1.0 - u_particleScale) * 0.42;
@@ -1465,7 +1469,8 @@ class CanvasEyeFallbackRenderer {
       }
       const twinkle = 0.94 + Math.sin(frame.time * 0.00055 + dot.phase) * 0.06;
       const layerGain = iris ? frame.irisGlow : lid ? 1.18 : 1;
-      const revealGain = lid ? 0.055 + formation * 0.945 : formation * frame.interiorReveal;
+      const lidMaterialReveal = smoothUnit(formation / 0.82);
+      const revealGain = lid ? lidMaterialReveal : formation * frame.interiorReveal;
       const flowLift = lid ? 1 + flowPulse * (dot.flowGain ?? 0) * frame.muscleFlow * (0.72 + articulatedBlink * 0.28) : 1;
       const opticalGain = 1 + (1 - frame.particleScale) * 0.42;
       const alpha = Math.min(1, dot.alpha * frame.brightness * layerGain * twinkle * revealGain * (lid ? 1 + articulatedBlink * 0.16 : 1) * flowLift * opticalGain) * exitVisibility * (1 + energyBloom * 0.42);
