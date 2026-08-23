@@ -374,6 +374,7 @@ export default function ClosingEye({
   const externalEntranceProgressRef = useRef(entranceProgress);
   const dissolveDesignRef = useRef(dissolveDesign);
   const activeRef = useRef(active);
+  const sessionIdRef = useRef(sessionId);
   const runtimeRef = useRef<{
     start: () => void;
     stop: () => void;
@@ -404,7 +405,6 @@ export default function ClosingEye({
   const [paused, setPaused] = useState(false);
   const [reference, setReference] = useState(false);
   const [panel, setPanel] = useState(true);
-  const [introCycle, setIntroCycle] = useState(0);
 
   useEffect(() => {
     configRef.current = { detail, brightness, breath, breathDuration, muscleFlow, flowSpeed, irisGlow, earth, globeSpeed, earthX, earthY, earthScale, earthLift, earthGrain, blinkPose, blinkDuration, entranceDuration };
@@ -437,6 +437,7 @@ export default function ClosingEye({
   }, [active]);
 
   useEffect(() => {
+    sessionIdRef.current = sessionId;
     runtimeRef.current?.resetSession();
   }, [sessionId]);
 
@@ -447,7 +448,7 @@ export default function ClosingEye({
   useEffect(() => {
     const canvas = canvasRef.current!;
     if (!canvas) return;
-    const renderer = EyeParticleRenderer.create(canvas)!;
+    let renderer = EyeParticleRenderer.create(canvas);
     if (!renderer) return;
     if (rendererLabelRef.current) rendererLabelRef.current.textContent = renderer.mode === "gpu" ? "gpu field" : "cpu fallback";
 
@@ -498,6 +499,11 @@ export default function ClosingEye({
     let interiorPoints: Dot[] = [];
     let globePoints: GlobeDot[] = [];
     let raf = 0;
+    let running = false;
+    let resizeTimer = 0;
+    let measuredWidth = -1;
+    let measuredHeight = -1;
+    let measuredDpr = -1;
     let freezeTime = 0;
     let lastTime = performance.now();
     let lastTickTime = lastTime;
@@ -509,8 +515,9 @@ export default function ClosingEye({
     let pageVisible = !document.hidden;
     const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const introStartedAt = performance.now();
-    const blinkRand = seeded(91827 + introCycle * 97);
+    let introStartedAt = performance.now();
+    let sessionSeed = sessionId;
+    let blinkRand = seeded(91827 + sessionSeed * 97);
     let observedBlinkRequest = blinkRequestRef.current;
     let blinkStartedAt = Number.NEGATIVE_INFINITY;
     let queuedBlinkAt = Number.POSITIVE_INFINITY;
@@ -1006,23 +1013,36 @@ export default function ClosingEye({
           colorIndex: GLOBE_COLOR_INDEX.get(dot.color) ?? 0,
           kindGain: dot.kind === "light" ? 2.62 : dot.kind === "coast" ? 1.42 : dot.kind === "scan" ? 1.28 : dot.kind === "land" ? 0.48 : dot.kind === "ocean" ? 0.16 : dot.kind === "atmosphere" ? -0.82 : 0.24,
         }));
-      renderer.upload(interiorPoints, lidPoints, globePoints);
+      renderer?.upload(interiorPoints, lidPoints, globePoints);
       canvas.dataset.particleScale = particleScale.toFixed(3);
       canvas.dataset.particleCount = String(interiorPoints.length + lidPoints.length + globePoints.length);
     }
 
-    function resize() {
+    function applyResize() {
       const rect = canvas.getBoundingClientRect();
-      width = rect.width;
-      height = rect.height;
-      const compact = Math.min(width, height) < 720;
+      const nextWidth = rect.width;
+      const nextHeight = rect.height;
+      const compact = Math.min(nextWidth, nextHeight) < 720;
       const deviceDpr = window.devicePixelRatio || 1;
-      dpr = compact ? 1.5 : Math.min(deviceDpr, 1.5);
+      const nextDpr = compact ? 1.5 : Math.min(deviceDpr, 1.5);
+      if (nextWidth === measuredWidth && nextHeight === measuredHeight && nextDpr === measuredDpr) return;
+      const geometryChanged = nextWidth !== measuredWidth || nextHeight !== measuredHeight;
+      width = nextWidth;
+      height = nextHeight;
+      dpr = nextDpr;
+      measuredWidth = nextWidth;
+      measuredHeight = nextHeight;
+      measuredDpr = nextDpr;
       canvas.dataset.renderDpr = dpr.toFixed(2);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
-      renderer.resize(canvas.width, canvas.height);
-      rebuild();
+      renderer?.resize(canvas.width, canvas.height);
+      if (geometryChanged) rebuild();
+    }
+
+    function resize() {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(applyResize, 140);
     }
 
     function draw(time: number, deltaMs: number) {
@@ -1228,15 +1248,11 @@ export default function ClosingEye({
       renderFrame.earthLift = config.earthLift;
       renderFrame.earthGrain = config.earthGrain;
       renderFrame.particleScale = particleVisualScaleForViewport(width, height);
-      return renderer.draw(renderFrame);
+      return renderer?.draw(renderFrame) ?? false;
     }
 
     function tick(now: number) {
-      if (!pageVisible) {
-        lastTickTime = now;
-        raf = requestAnimationFrame(tick);
-        return;
-      }
+      if (!running || !pageVisible || !activeRef.current) return;
       const deltaMs = Math.max(1, Math.min(40, now - lastTickTime));
       lastTickTime = now;
       const isPaused = pausedRef.current;
@@ -1268,7 +1284,44 @@ export default function ClosingEye({
         draw(freezeTime, deltaMs);
         pausedFrameDrawn = true;
       }
+      if (running && pageVisible && activeRef.current) raf = requestAnimationFrame(tick);
+    }
+
+    function start() {
+      if (running || !pageVisible || !activeRef.current || !renderer) return;
+      running = true;
+      lastTickTime = performance.now();
+      fpsWindowStarted = lastTickTime;
+      fpsFrameCount = 0;
+      submitTimeTotal = 0;
       raf = requestAnimationFrame(tick);
+      canvas.dataset.runtimeState = "active";
+    }
+
+    function stop() {
+      running = false;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      canvas.dataset.runtimeState = renderer ? "ready-paused" : "context-lost";
+    }
+
+    function resetSession() {
+      sessionSeed = sessionIdRef.current;
+      introStartedAt = performance.now();
+      blinkRand = seeded(91827 + sessionSeed * 97);
+      observedBlinkRequest = blinkRequestRef.current;
+      blinkStartedAt = Number.NEGATIVE_INFINITY;
+      queuedBlinkAt = Number.POSITIVE_INFINITY;
+      nextBlinkAt = introStartedAt + configRef.current.entranceDuration * 1000 + 2400 + blinkRand() * 2200;
+      livingCycleStartedAt = Number.NaN;
+      exitWasActive = false;
+      exitClosureOrigin = 0;
+      pointer.x = 0;
+      pointer.y = 0;
+      pointer.targetX = 0;
+      pointer.targetY = 0;
+      lastTickTime = introStartedAt;
+      pausedFrameDrawn = false;
     }
 
     function move(event: PointerEvent) {
@@ -1287,23 +1340,58 @@ export default function ClosingEye({
         fpsFrameCount = 0;
         submitTimeTotal = 0;
         pausedFrameDrawn = false;
+        if (activeRef.current) start();
+      } else {
+        stop();
       }
+    }
+
+    function contextLost(event: Event) {
+      event.preventDefault();
+      stop();
+      renderer = null;
+      canvas.dataset.runtimeState = "context-lost";
+    }
+
+    function contextRestored() {
+      if (renderer) return;
+      renderer = EyeParticleRenderer.create(canvas);
+      if (!renderer) return;
+      renderer.resize(canvas.width, canvas.height);
+      renderer.upload(interiorPoints, lidPoints, globePoints);
+      draw(performance.now(), 16.7);
+      canvas.dataset.runtimeState = "ready-paused";
+      if (activeRef.current && pageVisible) start();
     }
 
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
     window.addEventListener("pointermove", move, { passive: true });
     document.addEventListener("visibilitychange", visibilityChanged);
-    resize();
-    raf = requestAnimationFrame(tick);
+    canvas.addEventListener("webglcontextlost", contextLost);
+    canvas.addEventListener("webglcontextrestored", contextRestored);
+    applyResize();
+    // Submit one fully representative hidden frame while the ancestor layer is
+    // transparent. This pays the driver's first-draw cost before the authored
+    // handoff without leaving a second animation loop running in the dark.
+    draw(performance.now(), 16.7);
+    canvas.dataset.runtimeState = "ready-paused";
+    runtimeRef.current = { start, stop, resetSession, rebuild };
+    resetSession();
+    if (activeRef.current) start();
     return () => {
+      runtimeRef.current = null;
       observer.disconnect();
       window.removeEventListener("pointermove", move);
       document.removeEventListener("visibilitychange", visibilityChanged);
-      cancelAnimationFrame(raf);
-      renderer.dispose();
+      canvas.removeEventListener("webglcontextlost", contextLost);
+      canvas.removeEventListener("webglcontextrestored", contextRestored);
+      window.clearTimeout(resizeTimer);
+      stop();
+      renderer?.dispose();
+      renderer = null;
     };
-  }, [detail, introCycle]);
+  }, []);
 
   function reset() {
     setDetail(1);
@@ -1329,7 +1417,7 @@ export default function ClosingEye({
     entranceScrubRef.current = 0;
     lastEntranceProgressRef.current = 0;
     setEntranceMode("auto");
-    setIntroCycle((value) => value + 1);
+    runtimeRef.current?.resetSession();
   }
 
   function replayEntrance() {
@@ -1339,7 +1427,7 @@ export default function ClosingEye({
     entranceScrubRef.current = 0;
     lastEntranceProgressRef.current = 0;
     setEntranceMode("auto");
-    setIntroCycle((value) => value + 1);
+    runtimeRef.current?.resetSession();
   }
 
   function scrubEntrance(progress: number) {
