@@ -52,7 +52,7 @@ export const PAGES: PageDef[] = [
     italic: false,
     italicSuffix: ' Hu',
     subtitle: 'The whole of life lies in seeing.',
-    meta: '// graduate student · central south university · changsha',
+    meta: 'M.S. Student — Central South University',
   },
   {
     id: 'multimodal',
