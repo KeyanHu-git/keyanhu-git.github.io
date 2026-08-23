@@ -163,7 +163,9 @@ export default function TransitionLab() {
     : undefined
   const eyeOpacity = route === 'eye-entry'
     ? windDissolve
-      ? progress < eyeStart ? 0 : 1
+      // The eye clock still begins at the authored handoff, but the renderer
+      // no longer switches on as a complete layer in a single frame.
+      ? smootherStep((progress - eyeStart) / 0.055)
       : smootherStep((progress - 0.08) / 0.20)
     : 1
   const phase = entryRoute

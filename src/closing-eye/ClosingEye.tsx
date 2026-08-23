@@ -1085,7 +1085,12 @@ export default function ClosingEye({
         }
       }
 
-      const opening = reducedMotion ? 1 : smootherStep((entranceProgress - 0.24) / 0.4);
+      // Begin opening before the lid filaments become legible. Previously the
+      // canthus bundles resolved around an almost-closed aperture, producing
+      // a tiny complete ellipse before the eye had any volume. The eye now
+      // enters as two separated, living lid currents and gains closure only
+      // after the anatomy is already recognisable.
+      const opening = reducedMotion ? 1 : smootherStep((entranceProgress - 0.11) / 0.38);
       const settleProgress = clamp01((entranceProgress - 0.62) / 0.1);
       const openingSettle = reducedMotion ? 0 : Math.sin(settleProgress * Math.PI) * 0.022;
       const entranceClosure = clamp01((1 - opening) * 0.78 + openingSettle);
