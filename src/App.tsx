@@ -59,7 +59,9 @@ export default function App() {
     ? smootherStep((page.progress - WIND_EYE_START) / 0.055)
     : undefined
   const closingActive = page.currentId === 'about' || (
-    enteringEye && page.progress >= Math.max(0, WIND_EYE_START - EYE_PREACTIVATE_PROGRESS)
+    page.toId === 'about' && (
+      !enteringEye || page.progress >= Math.max(0, WIND_EYE_START - EYE_PREACTIVATE_PROGRESS)
+    )
   )
 
   useEffect(() => {
