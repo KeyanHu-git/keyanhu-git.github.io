@@ -66,7 +66,7 @@
      Anchoring only its left edge made the composition drift inward on wide
      screens and collide with the rail on narrower desktop viewports. */
   left: 59%;
-  right: clamp(10rem, 14vw, 14rem);
+  right: clamp(12rem, 15.5vw, 14rem);
   top: 46%;
   width: auto;
   transform: translateY(-50%);
