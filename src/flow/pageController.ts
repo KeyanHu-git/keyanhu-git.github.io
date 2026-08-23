@@ -18,6 +18,7 @@
 
 import { PAGES, nextPageId, type PageId } from '../content/pages'
 import { tinyStore } from './tinyStore'
+import { WIND_ENTRY_TOTAL_MS } from './finalSceneTiming'
 
 type Phase = 'idle' | 'transitioning'
 
@@ -81,12 +82,17 @@ function tick() {
   const s = store.getState()
   if (s.phase === 'transitioning') {
     const isLoopTransition = s.currentId === 'about' && s.toId === 'home'
+    const isEyeEntryTransition =
+      s.currentId === 'earth-observation' && s.toId === 'about'
+    const authoredRoute = isLoopTransition || isEyeEntryTransition
     const routeDuration = isLoopTransition
       ? LOOP_TRANSITION_MS
-      : TRANSITION_MS_BASE
-    // The closing blink is authored motion: a fast wheel or swipe must not
-    // compress it back into the abrupt transition this route is avoiding.
-    const dur = routeDuration / (isLoopTransition ? 1 : Math.max(1, s.speedMultiplier))
+      : isEyeEntryTransition
+        ? WIND_ENTRY_TOTAL_MS
+        : TRANSITION_MS_BASE
+    // The two eye routes are authored motion. A fast wheel or swipe may
+    // request them, but must not compress their internal material timing.
+    const dur = routeDuration / (authoredRoute ? 1 : Math.max(1, s.speedMultiplier))
     const elapsed = performance.now() - phaseT0
     const progress = Math.min(1, elapsed / dur)
     if (elapsed >= dur + COMMIT_HOLD_MS) {

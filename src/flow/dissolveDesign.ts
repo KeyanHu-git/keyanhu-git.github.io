@@ -2,6 +2,7 @@ export type DissolveDesign = 'baseline' | 'unweave' | 'solar-wind' | 'afterimage
 export type EyeEntryDesign = DissolveDesign | 'wind-dissolve'
 
 export const DEFAULT_DISSOLVE_DESIGN: DissolveDesign = 'living-current'
+export const DEFAULT_EYE_ENTRY_DESIGN: EyeEntryDesign = 'wind-dissolve'
 
 export const DISSOLVE_DESIGNS: ReadonlyArray<{
   id: DissolveDesign
