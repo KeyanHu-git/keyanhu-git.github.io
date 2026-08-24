@@ -284,7 +284,7 @@ export function aggregateRuns(reports: RunReport[]): AggregateReport {
   const validReports = reports.filter((report) => report.verdict !== 'invalid')
   const comparableReports = validReports.length ? validReports : reports
   const worstReport = [...comparableReports].sort((a, b) => b.p95Ms - a.p95Ms)[0]
-  const verdict = !validReports.length
+  const verdict = reports.some((report) => report.verdict === 'invalid')
     ? 'invalid'
     : validReports.some((report) => report.verdict === 'fail')
       ? 'fail'
