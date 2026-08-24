@@ -117,6 +117,59 @@ export interface TitleTargetPlan {
   toXY: Float32Array
 }
 
+export interface LegacyTitlePlanInput {
+  sourceXY: Float32Array
+  targetXY: Float32Array
+}
+
+/** Snapshot the small immutable inputs that may be transferred to a Worker. */
+export function captureLegacyTitlePlanInput(
+  particles: Particle[], titleIdx: Int32Array, field: TargetField
+): LegacyTitlePlanInput {
+  const num = titleIdx.length
+  const total = field.points.length / 2
+  const sourceXY = new Float32Array(num * 2)
+  const targetXY = new Float32Array(num * 2)
+  for (let i = 0; i < num; i++) {
+    const particle = particles[titleIdx[i]]
+    sourceXY[i * 2] = particle.ltxFrom
+    sourceXY[i * 2 + 1] = particle.ltyFrom
+    const idx = targetPointIndex(i, num, total, field.assignment) * 2
+    targetXY[i * 2] = field.points[idx]
+    targetXY[i * 2 + 1] = field.points[idx + 1]
+  }
+  return { sourceXY, targetXY }
+}
+
+export function buildLegacyTitlePlanFromInput({
+  sourceXY,
+  targetXY,
+}: LegacyTitlePlanInput): Float32Array {
+  const num = sourceXY.length / 2
+  const fromOrder = Array.from({ length: num }, (_, i) => i)
+  fromOrder.sort((a, b) => (
+    sourceXY[a * 2] + sourceXY[a * 2 + 1]
+  ) - (
+    sourceXY[b * 2] + sourceXY[b * 2 + 1]
+  ))
+
+  const toOrder = Array.from({ length: num }, (_, i) => i)
+  toOrder.sort((a, b) => (
+    targetXY[a * 2] + targetXY[a * 2 + 1]
+  ) - (
+    targetXY[b * 2] + targetXY[b * 2 + 1]
+  ))
+
+  const toXY = new Float32Array(num * 2)
+  for (let i = 0; i < num; i++) {
+    const particleSlot = fromOrder[i]
+    const targetSlot = toOrder[i]
+    toXY[particleSlot * 2] = targetXY[targetSlot * 2]
+    toXY[particleSlot * 2 + 1] = targetXY[targetSlot * 2 + 1]
+  }
+  return toXY
+}
+
 /**
  * Compute a transport plan without mutating live particle state.
  *
@@ -136,34 +189,8 @@ export function buildTitleTargetPlan(
     }
   }
 
-  const num = titleIdx.length
-  const total = field.points.length / 2
-  const toX = new Float32Array(num)
-  const toY = new Float32Array(num)
-  for (let i = 0; i < num; i++) {
-    const idx = targetPointIndex(i, num, total, field.assignment) * 2
-    toX[i] = field.points[idx]
-    toY[i] = field.points[idx + 1]
-  }
-
-  const fromOrder = Array.from({ length: num }, (_, i) => i)
-  fromOrder.sort((a, b) => {
-    const pa = particles[titleIdx[a]]
-    const pb = particles[titleIdx[b]]
-    return (pa.ltxFrom + pa.ltyFrom) - (pb.ltxFrom + pb.ltyFrom)
-  })
-
-  const toOrder = Array.from({ length: num }, (_, i) => i)
-  toOrder.sort((a, b) => (toX[a] + toY[a]) - (toX[b] + toY[b]))
-
-  const toXY = new Float32Array(num * 2)
-  for (let i = 0; i < num; i++) {
-    const particleSlot = fromOrder[i]
-    const targetSlot = toOrder[i]
-    toXY[particleSlot * 2] = toX[targetSlot]
-    toXY[particleSlot * 2 + 1] = toY[targetSlot]
-  }
-  return { field, toXY }
+  const input = captureLegacyTitlePlanInput(particles, titleIdx, field)
+  return { field, toXY: buildLegacyTitlePlanFromInput(input) }
 }
 
 export function applyTitleTargetPlan(
