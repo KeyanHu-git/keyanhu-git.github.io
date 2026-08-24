@@ -142,6 +142,7 @@
 
 .benchHeader span,
 .benchHeader strong,
+.benchHeader small,
 .benchHeader button,
 .benchEmpty,
 .stripLegend,
@@ -154,6 +155,7 @@
 
 .benchHeader span { color: rgba(240, 238, 233, 0.42); }
 .benchHeader strong { color: rgba(240, 238, 233, 0.88); font-weight: 500; }
+.benchHeader small { color: rgba(240, 238, 233, 0.28); font-size: 7px; letter-spacing: 0.08em; }
 
 .benchHeader button {
   min-height: 30px;
