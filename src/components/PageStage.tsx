@@ -65,11 +65,34 @@ function layerOpacities(state: PageState) {
   }
 }
 
+const appliedLayerState = new WeakMap<HTMLElement, {
+  opacity: string
+  pointerEvents: 'auto' | 'none'
+  ariaHidden: 'true' | 'false'
+}>()
+
 function applyLayerOpacity(element: HTMLElement | null, opacity: number) {
   if (!element) return
-  element.style.opacity = opacity.toFixed(4)
-  element.style.pointerEvents = opacity > 0.52 ? 'auto' : 'none'
-  element.setAttribute('aria-hidden', opacity < 0.05 ? 'true' : 'false')
+  const opacityText = opacity.toFixed(4)
+  const pointerEvents = opacity > 0.52 ? 'auto' as const : 'none' as const
+  const ariaHidden = opacity < 0.05 ? 'true' as const : 'false' as const
+  let applied = appliedLayerState.get(element)
+  if (!applied) {
+    applied = { opacity: '', pointerEvents: 'none', ariaHidden: 'true' }
+    appliedLayerState.set(element, applied)
+  }
+  if (applied.opacity !== opacityText) {
+    element.style.opacity = opacityText
+    applied.opacity = opacityText
+  }
+  if (applied.pointerEvents !== pointerEvents) {
+    element.style.pointerEvents = pointerEvents
+    applied.pointerEvents = pointerEvents
+  }
+  if (applied.ariaHidden !== ariaHidden) {
+    element.setAttribute('aria-hidden', ariaHidden)
+    applied.ariaHidden = ariaHidden
+  }
 }
 
 function Layer({

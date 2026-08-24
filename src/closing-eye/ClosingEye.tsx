@@ -448,8 +448,12 @@ export default function ClosingEye({
   useEffect(() => {
     const canvas = canvasRef.current!;
     if (!canvas) return;
-    const collectStudioTelemetry = import.meta.env.DEV
-      && window.location.pathname.endsWith("/transition-lab");
+    const studioSearch = new URLSearchParams(window.location.search);
+    const collectStudioTelemetry = import.meta.env.DEV && (
+      window.location.pathname.endsWith("/transition-lab")
+      || window.location.pathname.endsWith("/baseline")
+      || studioSearch.has("mobile-preview")
+    );
     const collectFrameTelemetry = collectStudioTelemetry;
     let renderer: ReturnType<typeof EyeParticleRenderer.create> = null;
 
