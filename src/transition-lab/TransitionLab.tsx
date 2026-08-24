@@ -335,7 +335,10 @@ export default function TransitionLab() {
         else pageController.setLabTransition(next)
         // Controls and DOM labels do not need to reconcile at display Hz;
         // the particle and eye renderers consume the exact controller frame.
-        if (next >= 1 || now - lastUiProgressAt >= 1000 / 60) {
+        // During measurement the controls are hidden and renderers consume
+        // the controller directly. Re-rendering this whole studio at 60 Hz
+        // would benchmark the dashboard, not the production transition.
+        if (next >= 1 || (!measure && now - lastUiProgressAt >= 1000 / 60)) {
           setProgress(next)
           lastUiProgressAt = now
         }
