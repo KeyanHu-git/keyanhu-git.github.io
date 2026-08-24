@@ -1304,9 +1304,17 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         telemetryCount += 1
         sampleIndex += 1
       }
-      telemetryCanvas.dataset.motionEnergy = (telemetryMotion / telemetryCount).toFixed(4)
-      telemetryCanvas.dataset.alphaMass = (telemetryAlpha / telemetryCount).toFixed(4)
-      telemetryCanvas.dataset.meanParticleSize = (telemetrySize / telemetryCount).toFixed(4)
+      const motionEnergy = telemetryMotion / telemetryCount
+      const alphaMass = telemetryAlpha / telemetryCount
+      const meanParticleSize = telemetrySize / telemetryCount
+      runtimeFrameTelemetry.main.motionEnergy = motionEnergy
+      runtimeFrameTelemetry.main.alphaMass = alphaMass
+      runtimeFrameTelemetry.main.meanParticleSize = meanParticleSize
+      if (frameNow - timingReportedAt >= 220) {
+        telemetryCanvas.dataset.motionEnergy = motionEnergy.toFixed(4)
+        telemetryCanvas.dataset.alphaMass = alphaMass.toFixed(4)
+        telemetryCanvas.dataset.meanParticleSize = meanParticleSize.toFixed(4)
+      }
       telemetryPrimed = true
       telemetryLastAt = rafNow
     }

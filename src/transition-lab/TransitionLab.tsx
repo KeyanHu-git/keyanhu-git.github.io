@@ -217,9 +217,13 @@ export default function TransitionLab() {
     const eyeSubmit = runtimeFrameTelemetry.eye.rendered
       ? runtimeFrameTelemetry.eye.submitMs
       : 0
-    const motionEnergy = Number(activeRun.mainCanvas?.dataset.motionEnergy)
-    const alphaMass = Number(activeRun.mainCanvas?.dataset.alphaMass)
-    const meanParticleSize = Number(activeRun.mainCanvas?.dataset.meanParticleSize)
+    const motionEnergy = runtimeFrameTelemetry.main.motionEnergy
+    const alphaMass = runtimeFrameTelemetry.main.alphaMass
+    const meanParticleSize = runtimeFrameTelemetry.main.meanParticleSize
+    const transportState = activeRun.mainCanvas?.dataset.transportPlan
+    if (transportState === 'prepared' || transportState === 'sync-fallback') {
+      activeRun.transportPlan = transportState
+    }
     activeRun.frames.push({
       intervalMs,
       progress: nextProgress,
@@ -304,7 +308,9 @@ export default function TransitionLab() {
       : LOOP_TRANSITION_MS
 
     const mainCanvas = document.querySelector<HTMLCanvasElement>('canvas[data-particle-field="main"]')
-    if (mainCanvas) mainCanvas.dataset.transportPlan = 'awaiting-worker'
+    if (mainCanvas && mainCanvas.dataset.transportPlan !== 'worker-ready') {
+      mainCanvas.dataset.transportPlan = 'awaiting-worker'
+    }
     pageController.setLabIdle(runRoute === 'eye-entry' ? 'earth-observation' : 'about')
     // Give the renderer one paint to commit the source field, then wait only
     // for off-thread transport preparation. This wait is outside measurement.

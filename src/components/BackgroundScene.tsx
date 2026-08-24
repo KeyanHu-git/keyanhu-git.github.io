@@ -172,7 +172,13 @@ export default function BackgroundScene({
       })
       handle.setStage(resolved)
       if (s.phase === 'idle') prepareNextRoute(s, resolved.currentField ?? null)
-      else cancelRoutePreparation()
+      else {
+        // A consumed plan is one-shot. Returning to the same source in the
+        // deterministic lab (or after a cancelled navigation) must be allowed
+        // to prepare a fresh plan instead of inheriting this identity guard.
+        preparedSourceField = null
+        cancelRoutePreparation()
+      }
     }
 
     const refreshStage = () => apply(pageController.getState())

@@ -13,6 +13,9 @@ export const runtimeFrameTelemetry = {
     simulationMs: 0,
     submitMs: 0,
     cohorts: 1,
+    motionEnergy: 0,
+    alphaMass: 0,
+    meanParticleSize: 0,
   },
   eye: {
     sampledAt: 0,
@@ -20,4 +23,3 @@ export const runtimeFrameTelemetry = {
     rendered: false,
   },
 }
-
