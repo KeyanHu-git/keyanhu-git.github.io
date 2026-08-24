@@ -269,7 +269,16 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   window.addEventListener('mouseleave', onLeave, { passive: true })
 
   const loop = createRenderLoop({
-    glState, particles, titleIdx, stage, trajectory, debugFreeze, mouse, viewport, syncViewport
+    glState,
+    particles,
+    titleIdx,
+    stage,
+    trajectory,
+    debugFreeze,
+    mouse,
+    viewport,
+    syncViewport,
+    telemetryCanvas: canvas,
   })
   loop.start()
 

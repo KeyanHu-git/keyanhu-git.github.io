@@ -85,6 +85,8 @@ export interface RenderLoopDeps {
    * once per painted frame and are presented in the same frame.
    */
   syncViewport?: () => void
+  /** DEV-only, low-rate aggregate telemetry sink for Transition Lab. */
+  telemetryCanvas?: HTMLCanvasElement
 }
 
 export interface RenderLoopHandle {
@@ -94,7 +96,7 @@ export interface RenderLoopHandle {
 }
 
 export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
-  const { glState, particles, titleIdx, stage, trajectory, debugFreeze, mouse, viewport, syncViewport } = deps
+  const { glState, particles, titleIdx, stage, trajectory, debugFreeze, mouse, viewport, syncViewport, telemetryCanvas } = deps
   const { gl } = glState
 
   let raf = 0
@@ -112,6 +114,11 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let butterflyDissolveStartedAt = -1
   let butterflyExitFrom = 0
   let wasExitingEye = false
+  const collectVisualTelemetry = import.meta.env.DEV
+    && window.location.pathname.endsWith('/transition-lab')
+    && !!telemetryCanvas
+  let telemetryPrimed = false
+  let telemetryLastAt = t0
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const flow = (x: number, y: number, t: number): [number, number] => {
     const a = 0.0035
@@ -164,6 +171,11 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const compactViewport = Math.min(viewport.W, viewport.H) < 600
     const particleVisualScale = particleVisualScaleForViewport(viewport.W, viewport.H)
     const titleParticleScale = titleParticleScaleForViewport(viewport.W, viewport.H)
+    const telemetryDeltaMs = Math.max(1, rafNow - telemetryLastAt)
+    let telemetryMotion = 0
+    let telemetryAlpha = 0
+    let telemetrySize = 0
+    let telemetryCount = 0
 
     // (a) currentField identity changed
     if (stage.currentField !== lastCurrentField) {
@@ -1132,6 +1144,20 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         }
       }
 
+      const previousOffset = o
+      if (collectVisualTelemetry && (i & 127) === 0) {
+        const previousAlpha = data[previousOffset + 6]
+        if (telemetryPrimed && (alpha >= 0.02 || previousAlpha >= 0.02)) {
+          const dx = renderX - data[previousOffset]
+          const dy = renderY - data[previousOffset + 1]
+          const alphaWeight = (alpha + previousAlpha) * 0.5
+          telemetryMotion += Math.hypot(dx, dy) * (1000 / telemetryDeltaMs) * alphaWeight
+        }
+        telemetryAlpha += alpha
+        telemetrySize += alpha < 0.02 ? 0 : outSize * 5
+        telemetryCount += 1
+      }
+
       data[o++] = renderX
       data[o++] = renderY
       data[o++] = alpha < 0.02 ? 0 : outSize * 5  // sprite radius
@@ -1139,6 +1165,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       data[o++] = g / 255
       data[o++] = b / 255
       data[o++] = alpha < 0.02 ? 0 : alpha
+    }
+
+    if (collectVisualTelemetry && telemetryCanvas && telemetryCount > 0) {
+      telemetryCanvas.dataset.motionEnergy = (telemetryMotion / telemetryCount).toFixed(4)
+      telemetryCanvas.dataset.alphaMass = (telemetryAlpha / telemetryCount).toFixed(4)
+      telemetryCanvas.dataset.meanParticleSize = (telemetrySize / telemetryCount).toFixed(4)
+      telemetryPrimed = true
+      telemetryLastAt = rafNow
     }
 
     // ===== DRAW INTO FBO_A =====

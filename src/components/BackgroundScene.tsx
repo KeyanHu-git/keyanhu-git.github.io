@@ -263,7 +263,7 @@ export default function BackgroundScene({
   return (
     <div className={styles.wrap} aria-hidden="true">
       {!debug && <div className={styles.backdrop} />}
-      <canvas ref={canvasRef} className={styles.canvas} />
+      <canvas ref={canvasRef} className={styles.canvas} data-particle-field="main" />
     </div>
   )
 }
