@@ -1,5 +1,6 @@
-import { loopEyeExitProgress, pageController } from '../flow/pageController'
-import { useStore } from '../flow/useStore'
+import { useEffect, useRef, type Ref } from 'react'
+import { loopEyeExitProgress, pageController, type PageState } from '../flow/pageController'
+import { useStoreSelector } from '../flow/useStore'
 import { PAGES, type PageDef } from '../content/pages'
 import PaperMediaStack from '../research-lab/PaperMediaStack'
 import ResearchPage from './ResearchPage'
@@ -14,46 +15,73 @@ import styles from './PageStage.module.css'
  * retain their own deliberately sparse compositions.
  */
 export default function PageStage() {
-  const state = useStore(pageController.store)
-  const from = PAGES.find((page) => page.id === state.currentId)!
-  const to = state.toId
-    ? PAGES.find((page) => page.id === state.toId)!
+  const currentId = useStoreSelector(pageController.store, (state) => state.currentId)
+  const toId = useStoreSelector(pageController.store, (state) => state.toId)
+  const from = PAGES.find((page) => page.id === currentId)!
+  const to = toId
+    ? PAGES.find((page) => page.id === toId)!
     : null
-  const inFlight = state.phase === 'transitioning' && !!to
-  const isLoopTransition = inFlight && state.currentId === 'about' && state.toId === 'home'
-  const smoothstep = (edge0: number, edge1: number, value: number) => {
-    const x = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)))
-    return x * x * (3 - 2 * x)
-  }
-  const eyeExitProgress = isLoopTransition ? loopEyeExitProgress(state.progress) : state.progress
-  const outOpacity = isLoopTransition
-    ? 1 - smoothstep(0.04, 0.42, eyeExitProgress)
-    : inFlight ? Math.max(0, 1 - state.progress * 2) : 1
-  const inOpacity = isLoopTransition
-    ? smoothstep(0.74, 0.92, state.progress)
-    : inFlight ? Math.max(0, state.progress * 2 - 1) : 0
+  const inFlight = !!to
+  const fromLayerRef = useRef<HTMLElement>(null)
+  const toLayerRef = useRef<HTMLElement>(null)
+
+  useEffect(() => pageController.subscribe((state) => {
+    const { outOpacity, inOpacity } = layerOpacities(state)
+    applyLayerOpacity(fromLayerRef.current, outOpacity)
+    applyLayerOpacity(toLayerRef.current, inOpacity)
+  }), [currentId, toId])
+
+  const initial = layerOpacities(pageController.getState())
 
   return (
     <div className={styles.stage}>
       <h1 className={styles.srOnly}>
         Keyan Hu — {from.subtitle.replace(/<[^>]+>/g, ' ')}
       </h1>
-      <Layer def={from} opacity={outOpacity} stateKey="from" />
+      <Layer def={from} opacity={initial.outOpacity} stateKey="from" layerRef={fromLayerRef} />
       {inFlight && to && (
-        <Layer def={to} opacity={inOpacity} stateKey="to" />
+        <Layer def={to} opacity={initial.inOpacity} stateKey="to" layerRef={toLayerRef} />
       )}
     </div>
   )
+}
+
+function smoothstep(edge0: number, edge1: number, value: number) {
+  const x = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)))
+  return x * x * (3 - 2 * x)
+}
+
+function layerOpacities(state: PageState) {
+  const inFlight = state.phase === 'transitioning' && !!state.toId
+  const isLoopTransition = inFlight && state.currentId === 'about' && state.toId === 'home'
+  const eyeExitProgress = isLoopTransition ? loopEyeExitProgress(state.progress) : state.progress
+  return {
+    outOpacity: isLoopTransition
+      ? 1 - smoothstep(0.04, 0.42, eyeExitProgress)
+      : inFlight ? Math.max(0, 1 - state.progress * 2) : 1,
+    inOpacity: isLoopTransition
+      ? smoothstep(0.74, 0.92, state.progress)
+      : inFlight ? Math.max(0, state.progress * 2 - 1) : 0,
+  }
+}
+
+function applyLayerOpacity(element: HTMLElement | null, opacity: number) {
+  if (!element) return
+  element.style.opacity = opacity.toFixed(4)
+  element.style.pointerEvents = opacity > 0.52 ? 'auto' : 'none'
+  element.setAttribute('aria-hidden', opacity < 0.05 ? 'true' : 'false')
 }
 
 function Layer({
   def,
   opacity,
   stateKey,
+  layerRef,
 }: {
   def: PageDef
   opacity: number
   stateKey: 'from' | 'to'
+  layerRef: Ref<HTMLElement>
 }) {
   if (def.closing) {
     return (
@@ -61,6 +89,7 @@ function Layer({
         def={def}
         opacity={opacity}
         stateKey={stateKey}
+        layerRef={layerRef}
       />
     )
   }
@@ -71,6 +100,7 @@ function Layer({
         key={`${def.id}:${stateKey}`}
         page={def}
         opacity={opacity}
+        layerRef={layerRef}
         renderFigure={(paper, eager) => (
           <PaperMediaStack paper={paper} eager={eager} />
         )}
@@ -82,6 +112,7 @@ function Layer({
   return (
     <div
       key={`${def.id}:${stateKey}`}
+      ref={layerRef as Ref<HTMLDivElement>}
       className={styles.body}
       style={{ opacity }}
       aria-hidden={opacity < 0.05}
@@ -99,16 +130,19 @@ function ClosingLayer({
   def,
   opacity,
   stateKey,
+  layerRef,
 }: {
   def: PageDef
   opacity: number
   stateKey: 'from' | 'to'
+  layerRef: Ref<HTMLElement>
 }) {
   const closing = def.closing!
   const [index, title] = closing.eyebrow.split('/').map((part) => part.trim())
   return (
     <section
       key={`${def.id}:${stateKey}`}
+      ref={layerRef}
       className={styles.closing}
       style={{ opacity }}
       aria-hidden={opacity < 0.05}

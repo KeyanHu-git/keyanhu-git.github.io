@@ -136,8 +136,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let lastFrameAt = t0
   let simulationCohorts = 1
   let simulationCohort = 0
+  const cohortLastUpdateAt = new Float64Array([t0, t0, t0, t0])
   let estimatedFullSimulationMs = 0
   let lastCohortAdjustmentAt = t0
+  let lastCohortChangeAt = t0
   let forceFullSimulation = true
   const telemetryStride = 127
   const telemetrySampleCount = Math.ceil(particles.length / telemetryStride)
@@ -372,7 +374,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // ===== SIM + WRITE BUFFER =====
     const activeCohorts = forceFullSimulation ? 1 : simulationCohorts
     const activeCohort = forceFullSimulation ? 0 : simulationCohort
-    const simulationTimeScale = Math.min(3, timeScale * activeCohorts)
+    const cohortElapsedMs = forceFullSimulation
+      ? frameNow - lastFrameAt + timeScale * referenceFrameMs
+      : frameNow - cohortLastUpdateAt[activeCohort]
+    const simulationTimeScale = Math.max(
+      0.25,
+      Math.min(3, cohortElapsedMs / referenceFrameMs),
+    )
+    cohortLastUpdateAt[activeCohort] = frameNow
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i]
       let o = i * STRIDE
@@ -1321,10 +1330,26 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         ? Math.min(deliveredFrameMs, displayBudgetMs)
         : deliveredFrameMs
       const workBudgetMs = Math.max(1.45, Math.min(8.5, targetFrameMs * 0.62))
-      const desiredCohorts = Math.max(1, Math.min(4, Math.ceil(estimatedFullSimulationMs / workBudgetMs)))
+      const rawDesired = Math.max(1, Math.min(4, Math.ceil(estimatedFullSimulationMs / workBudgetMs)))
+      const canChange = frameNow - lastCohortChangeAt >= 1200
+      const overloaded = estimatedFullSimulationMs > workBudgetMs * simulationCohorts * 1.10
+      const comfortablyUnder = simulationCohorts > 1
+        && estimatedFullSimulationMs < workBudgetMs * (simulationCohorts - 1) * 0.72
+      const desiredCohorts = canChange && overloaded
+        ? Math.max(simulationCohorts, rawDesired)
+        : canChange && comfortablyUnder
+          ? simulationCohorts - 1
+          : simulationCohorts
       if (desiredCohorts !== simulationCohorts) {
         simulationCohorts = desiredCohorts
         simulationCohort %= simulationCohorts
+        cohortLastUpdateAt.fill(frameNow)
+        lastCohortChangeAt = frameNow
+        if (collectVisualTelemetry && telemetryCanvas) {
+          telemetryCanvas.dataset.cohortChanges = String(
+            Number(telemetryCanvas.dataset.cohortChanges ?? 0) + 1,
+          )
+        }
       }
       lastCohortAdjustmentAt = frameNow
     }
@@ -1458,6 +1483,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       if (running) return
       running = true
       lastFrameAt = performance.now()
+      cohortLastUpdateAt.fill(lastFrameAt)
       raf = requestAnimationFrame(render)
     },
     stop() {
