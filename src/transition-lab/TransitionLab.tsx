@@ -125,11 +125,6 @@ export default function TransitionLab() {
   const benchQueueRef = useRef<BenchQueue | null>(null)
 
   useEffect(() => {
-    if (route === 'eye-entry') pageController.setLabEyeEntrance(progress)
-    else pageController.setLabTransition(progress)
-  }, [progress, route])
-
-  useEffect(() => {
     let calibrationRaf = 0
     let resizeTimer = 0
     let previous = 0
@@ -334,6 +329,8 @@ export default function TransitionLab() {
     if (next < progress - 0.004) {
       setHistoryResetToken((value) => value + 1)
     }
+    if (route === 'eye-entry') pageController.setLabEyeEntrance(next)
+    else pageController.setLabTransition(next)
     setProgress(next)
   }
 
@@ -341,6 +338,8 @@ export default function TransitionLab() {
     stop()
     if (route === 'eye-entry') setEntryDesign(next)
     else if (next !== 'wind-dissolve') setDissolveDesign(next)
+    if (route === 'eye-entry') pageController.setLabEyeEntrance(0)
+    else pageController.setLabTransition(0)
     setProgress(0)
     setHistoryResetToken((value) => value + 1)
   }
@@ -349,6 +348,8 @@ export default function TransitionLab() {
     if (next === route) return
     stop()
     setRoute(next)
+    if (next === 'eye-entry') pageController.setLabEyeEntrance(0)
+    else pageController.setLabTransition(0)
     setProgress(0)
     setHistoryResetToken((value) => value + 1)
   }
