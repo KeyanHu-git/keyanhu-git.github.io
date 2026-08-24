@@ -123,6 +123,7 @@ export default function TransitionLab() {
   const [benchCompletedRuns, setBenchCompletedRuns] = useState(0)
   const rafRef = useRef(0)
   const preparationRafRef = useRef(0)
+  const preparationResolveRef = useRef<(() => void) | null>(null)
   const replayGenerationRef = useRef(0)
   const benchDelayRef = useRef(0)
   const baselineIntervalsRef = useRef<number[]>([])
@@ -163,8 +164,9 @@ export default function TransitionLab() {
   }, [])
 
   useEffect(() => () => {
+    replayGenerationRef.current += 1
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
-    if (preparationRafRef.current) cancelAnimationFrame(preparationRafRef.current)
+    cancelPreparationWait()
     if (benchDelayRef.current) window.clearTimeout(benchDelayRef.current)
     activeBenchRunRef.current?.observer?.disconnect()
   }, [])
@@ -266,10 +268,9 @@ export default function TransitionLab() {
   function stop() {
     replayGenerationRef.current += 1
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
-    if (preparationRafRef.current) cancelAnimationFrame(preparationRafRef.current)
+    cancelPreparationWait()
     if (benchDelayRef.current) window.clearTimeout(benchDelayRef.current)
     rafRef.current = 0
-    preparationRafRef.current = 0
     benchDelayRef.current = 0
     cancelBenchRun()
     benchQueueRef.current = null
@@ -277,19 +278,45 @@ export default function TransitionLab() {
     setPlaying(false)
   }
 
+  function cancelPreparationWait() {
+    if (preparationRafRef.current) cancelAnimationFrame(preparationRafRef.current)
+    preparationRafRef.current = 0
+    const settle = preparationResolveRef.current
+    preparationResolveRef.current = null
+    settle?.()
+  }
+
+  function waitForPreparationFrame() {
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        preparationRafRef.current = 0
+        if (preparationResolveRef.current === finish) preparationResolveRef.current = null
+        resolve()
+      }
+      preparationResolveRef.current = finish
+      preparationRafRef.current = requestAnimationFrame(finish)
+    })
+  }
+
   function waitForPreparedTransport(generation: number) {
     return new Promise<void>((resolve) => {
       const startedAt = performance.now()
+      const finish = () => {
+        if (preparationRafRef.current) cancelAnimationFrame(preparationRafRef.current)
+        preparationRafRef.current = 0
+        if (preparationResolveRef.current === finish) preparationResolveRef.current = null
+        resolve()
+      }
+      preparationResolveRef.current = finish
       const check = () => {
         if (generation !== replayGenerationRef.current) {
-          resolve()
+          finish()
           return
         }
         const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-particle-field="main"]')
         const state = canvas?.dataset.transportPlan
         if (state === 'worker-ready' || state === 'worker-failed' || performance.now() - startedAt >= 1200) {
-          preparationRafRef.current = 0
-          resolve()
+          finish()
           return
         }
         preparationRafRef.current = requestAnimationFrame(check)
@@ -316,12 +343,8 @@ export default function TransitionLab() {
     pageController.setLabIdle(runRoute === 'eye-entry' ? 'earth-observation' : 'about')
     // Give the renderer one paint to commit the source field, then wait only
     // for off-thread transport preparation. This wait is outside measurement.
-    await new Promise<void>((resolve) => {
-      preparationRafRef.current = requestAnimationFrame(() => {
-        preparationRafRef.current = 0
-        resolve()
-      })
-    })
+    await waitForPreparationFrame()
+    if (generation !== replayGenerationRef.current) return
     await waitForPreparedTransport(generation)
     if (generation !== replayGenerationRef.current) return
 
