@@ -5,7 +5,7 @@ import { buildTitleTextField } from '../engine/presets/text'
 import { buildEyeHandoffField } from '../engine/presets/eyeHandoff'
 import { pageController, type PageState } from '../flow/pageController'
 import { resolveParticleStage } from '../flow/particleStageResolver'
-import { PAGES, type PageId, type PageDef } from '../content/pages'
+import { PAGES, nextPageId, type PageId, type PageDef } from '../content/pages'
 import styles from './BackgroundScene.module.css'
 import {
   DEFAULT_DISSOLVE_DESIGN,
@@ -111,9 +111,53 @@ export default function BackgroundScene({
     let resizeTimer = 0
     let rebuildSeq = 0
     let fieldWidth = window.innerWidth
+    let preparedSourceField: TargetField | null = null
+    let cancelRoutePreparation = () => {}
+
+    const scheduleIdle = (task: () => void) => {
+      const idleWindow = window as typeof window & {
+        requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number
+        cancelIdleCallback?: (id: number) => void
+      }
+      let finished = false
+      const timeoutId = window.setTimeout(run, 900)
+      const idleId = idleWindow.requestIdleCallback?.(run, { timeout: 800 })
+      function run() {
+        if (finished) return
+        finished = true
+        window.clearTimeout(timeoutId)
+        if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId)
+        task()
+      }
+      return () => {
+        finished = true
+        window.clearTimeout(timeoutId)
+        if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId)
+      }
+    }
+
+    const prepareNextRoute = (s: PageState, sourceField: TargetField | null) => {
+      if (s.phase !== 'idle' || !sourceField || preparedSourceField === sourceField) return
+      cancelRoutePreparation()
+      preparedSourceField = sourceField
+      const targetField = fieldsRef.current.get(nextPageId(s.currentId, 1)) ?? null
+      if (!targetField) return
+
+      let attempts = 0
+      const attempt = () => {
+        if (cancelled || pageController.getState().phase !== 'idle') return
+        if (fieldsRef.current.get(s.currentId) !== sourceField) return
+        if (handle.prepareTransition(targetField)) return
+        // The first paint owns initial From-field assignment. If an idle
+        // callback happened before it, retry without moving work into a RAF.
+        attempts += 1
+        if (attempts < 3) cancelRoutePreparation = scheduleIdle(attempt)
+      }
+      cancelRoutePreparation = scheduleIdle(attempt)
+    }
 
     const apply = (s: PageState) => {
-      handle.setStage(resolveParticleStage({
+      const resolved = resolveParticleStage({
         pageState: s,
         fields: fieldsRef.current,
         viewportWidth: window.innerWidth,
@@ -122,7 +166,10 @@ export default function BackgroundScene({
         researchAnchorYRatio: researchAnchorYRatioRef.current,
         dissolveDesign: dissolveDesignRef.current,
         eyeEntryDesign: eyeEntryDesignRef.current,
-      }))
+      })
+      handle.setStage(resolved)
+      if (s.phase === 'idle') prepareNextRoute(s, resolved.currentField ?? null)
+      else cancelRoutePreparation()
     }
 
     const refreshStage = () => apply(pageController.getState())
@@ -141,6 +188,7 @@ export default function BackgroundScene({
       // the freshly rasterised glyph, otherwise both widths remain visible.
       handle.resetHistory()
       fieldsRef.current = nextFields
+      preparedSourceField = null
       fieldWidth = viewportWidth
       refreshStage()
     }
@@ -183,6 +231,7 @@ export default function BackgroundScene({
 
     return () => {
       cancelled = true
+      cancelRoutePreparation()
       refreshStageRef.current = null
       if (resizeTimer) window.clearTimeout(resizeTimer)
       window.removeEventListener('resize', scheduleResizeRefresh)
