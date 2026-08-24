@@ -2,6 +2,7 @@ import {
   WIND_DISSOLVE_END,
   WIND_EYE_START,
 } from '../flow/finalSceneTiming'
+import { inferRefreshBudget } from '../performance/refreshRate'
 
 export type BenchRoute = 'eye-entry' | 'loop'
 
@@ -96,8 +97,6 @@ export type AggregateReport = {
   latest: RunReport
 }
 
-const STANDARD_REFRESH_RATES = [240, 200, 180, 165, 144, 120, 100, 90, 75, 60]
-
 const PHASE_LABELS: Record<BenchPhase, string> = {
   hold: 'word hold',
   'wind-catch': 'wind catches',
@@ -160,24 +159,6 @@ function annotateContinuity(frames: FrameSample[]) {
     }
   })
   return { frames: annotated, spikeCount, maxZ, worstPhase }
-}
-
-/**
- * Calibrate against the browser's actual presentation cadence. Quantising to
- * a known refresh rate prevents a handful of busy startup frames from turning
- * a 144 Hz panel into a fictitious 119 Hz budget.
- */
-export function inferRefreshBudget(intervals: number[]) {
-  const usable = intervals.filter((value) => value >= 3 && value <= 40)
-  if (!usable.length) return 1000 / 60
-  const lowerHalf = [...usable].sort((a, b) => a - b).slice(0, Math.max(8, Math.ceil(usable.length * 0.55)))
-  const observed = median(lowerHalf)
-  const nearest = STANDARD_REFRESH_RATES
-    .map((hz) => ({ hz, interval: 1000 / hz }))
-    .sort((a, b) => Math.abs(a.interval - observed) - Math.abs(b.interval - observed))[0]
-  return Math.abs(nearest.interval - observed) / nearest.interval <= 0.18
-    ? nearest.interval
-    : observed
 }
 
 export function phaseAt(route: BenchRoute, progress: number, windDissolve: boolean): BenchPhase {

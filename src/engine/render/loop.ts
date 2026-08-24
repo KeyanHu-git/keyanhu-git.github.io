@@ -119,13 +119,31 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     && !!telemetryCanvas
   let telemetryPrimed = false
   let telemetryLastAt = t0
+  let lastFrameAt = t0
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const flow = (x: number, y: number, t: number): [number, number] => {
-    const a = 0.0035
-    return [
-      Math.sin(y * a + t * 0.4) - Math.cos(x * 0.0026 + t * 0.3) * 0.6,
-      -Math.cos(x * a + t * 0.35) + Math.sin(y * 0.0026 + t * 0.32) * 0.6
-    ]
+  const referenceFrameMs = 1000 / 180
+  // Reused for every particle. The previous object literal and [fx, fy]
+  // tuple allocated more than twenty thousand short-lived objects per frame.
+  const forceContext = {
+    atx: 0,
+    aty: 0,
+    hasAbsTarget: false,
+    fx: 0,
+    fy: 0,
+    bindCur: 0,
+    inFlight: false,
+    flightEase: 0,
+    observerWake: 0,
+    observerSide: 0,
+    observerUX: 0,
+    observerUY: 0,
+    observerNX: 0,
+    observerNY: 0,
+    W: viewport.W,
+    H: viewport.H,
+    windX: 0,
+    windY: 0,
+    timeScale: 1,
   }
 
   /** easeInOutCubic — symmetric ease for the flow-matching lerp. */
@@ -167,6 +185,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // with this frame's draw. Must run before any FBO is bound below.
     syncViewport?.()
     const frameNow = rafNow
+    const timeScale = Math.max(0.25, Math.min(3, (frameNow - lastFrameAt) / referenceFrameMs))
+    lastFrameAt = frameNow
     const t = (frameNow - t0) / 1000
     const compactViewport = Math.min(viewport.W, viewport.H) < 600
     const particleVisualScale = particleVisualScaleForViewport(viewport.W, viewport.H)
@@ -200,7 +220,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
 
     // bind decay (gentle smoothing only — nothing crashes any more)
     const bindSmooth = stage.bind < bindCur ? 0.14 : 0.07
-    bindCur += (stage.bind - bindCur) * bindSmooth
+    const scaledBindSmooth = 1 - Math.pow(1 - bindSmooth, timeScale)
+    bindCur += (stage.bind - bindCur) * scaledBindSmooth
 
     const cf = stage.currentField
     const nf = stage.nextField
@@ -308,7 +329,40 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     let o = 0
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i]
-      const [fx, fy] = flow(p.x, p.y, t)
+      const isTitle     = p.src === 'title'
+      const isButterfly = p.src === 'butterfly'
+      const isNoise     = p.src === 'noise'
+
+      // Once the authored residual-current window has ended, title material
+      // is optically absent. Park it directly in the corneal reservoir and
+      // stop evaluating its expensive wind/colour path. The butterfly is
+      // likewise skipped only after its anatomical dissolve is complete.
+      // Both pools resume while still invisible on the reverse transition.
+      const titleDormant = isTitle && eyeEnteringOrPresent &&
+        (!inFlight || stage.transition >= WIND_DISSOLVE_END)
+      const butterflyDormant = isButterfly && eyeEnteringOrPresent &&
+        butterflyDissolve >= 0.999
+      if (titleDormant || butterflyDormant) {
+        if (titleDormant) {
+          p.x = inFlight ? foxNext + p.ltxTo : fox + p.ltxFrom
+          p.y = inFlight ? foyNext + p.ltyTo : foy + p.ltyFrom
+          p.vx = 0
+          p.vy = 0
+        }
+        data[o++] = p.x
+        data[o++] = p.y
+        data[o++] = 0
+        data[o++] = 0
+        data[o++] = 0
+        data[o++] = 0
+        data[o++] = 0
+        continue
+      }
+
+      // Inline the tiny flow field to avoid allocating one [x, y] tuple per
+      // particle per frame. The equations and values are unchanged.
+      const fx = Math.sin(p.y * 0.0035 + t * 0.4) - Math.cos(p.x * 0.0026 + t * 0.3) * 0.6
+      const fy = -Math.cos(p.x * 0.0035 + t * 0.35) + Math.sin(p.y * 0.0026 + t * 0.32) * 0.6
       let observerWake = 0
       let observerSide = 0
       if (observerActive) {
@@ -326,7 +380,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         observerSide = Math.tanh(across / 15)
       }
       p.observerInk = Math.max(
-        p.observerInk * 0.982,
+        p.observerInk * Math.pow(0.982, timeScale),
         observerWake
       )
 
@@ -391,9 +445,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         }
       }
 
-      const isTitle     = p.src === 'title'
-      const isButterfly = p.src === 'butterfly'
-      const isNoise     = p.src === 'noise'
       const isSpine     = isButterfly && p.bKind === 1
       const isAntenna   = isButterfly && p.bKind === 2
       const isWing      = isButterfly && p.bKind === 0
@@ -728,28 +779,35 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
 
       // Forces, integrate, wrap (N9 fix: butterfly does not wrap).
-      applyParticleForces(p, {
-        atx, aty, hasAbsTarget,
-        fx, fy,
-        bindCur, inFlight,
-        flightEase,
-        observerWake,
-        observerSide,
-        observerUX,
-        observerUY,
-        observerNX,
-        observerNY,
-        W: viewport.W, H: viewport.H,
-        windX, windY
-      })
+      forceContext.atx = atx
+      forceContext.aty = aty
+      forceContext.hasAbsTarget = hasAbsTarget
+      forceContext.fx = fx
+      forceContext.fy = fy
+      forceContext.bindCur = bindCur
+      forceContext.inFlight = inFlight
+      forceContext.flightEase = flightEase
+      forceContext.observerWake = observerWake
+      forceContext.observerSide = observerSide
+      forceContext.observerUX = observerUX
+      forceContext.observerUY = observerUY
+      forceContext.observerNX = observerNX
+      forceContext.observerNY = observerNY
+      forceContext.W = viewport.W
+      forceContext.H = viewport.H
+      forceContext.windX = windX
+      forceContext.windY = windY
+      forceContext.timeScale = timeScale
+      applyParticleForces(p, forceContext)
 
       if (!intro.active && inFlight && isTitle && hasAbsTarget) {
         const follow = eyeToHomeRoute
           ? 0.028 + smoothstep(0.32, 1, pT) * 0.038
           : 0.012 + smoothstep(0.35, 1, pT) * 0.046
-        p.x += (atx - p.x) * follow
-        p.y += (aty - p.y) * follow
-        const damp = 1 - follow * 0.42
+        const scaledFollow = 1 - Math.pow(1 - follow, timeScale)
+        p.x += (atx - p.x) * scaledFollow
+        p.y += (aty - p.y) * scaledFollow
+        const damp = Math.pow(1 - follow * 0.42, timeScale)
         p.vx *= damp
         p.vy *= damp
       }
@@ -757,9 +815,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       if (intro.active && isTitle && hasAbsTarget) {
         const settlePull = smoothstep(2.22, 3.0, intro.elapsed) * 0.028
         if (settlePull > 0) {
-          p.x += (atx - p.x) * settlePull
-          p.y += (aty - p.y) * settlePull
-          const damp = 1 - settlePull * 0.45
+          const scaledSettlePull = 1 - Math.pow(1 - settlePull, timeScale)
+          p.x += (atx - p.x) * scaledSettlePull
+          p.y += (aty - p.y) * scaledSettlePull
+          const damp = Math.pow(1 - settlePull * 0.45, timeScale)
           p.vx *= damp
           p.vy *= damp
         }
@@ -1256,6 +1315,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     start() {
       if (running) return
       running = true
+      lastFrameAt = performance.now()
       raf = requestAnimationFrame(render)
     },
     stop() {

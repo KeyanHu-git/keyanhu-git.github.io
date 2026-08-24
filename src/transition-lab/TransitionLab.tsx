@@ -130,9 +130,8 @@ export default function TransitionLab() {
   }, [progress, route])
 
   useEffect(() => {
-    // Calibrate the actual browser presentation cadence once, outside any
-    // measured replay. The benchmark never assumes that the panel is 60 Hz.
     let calibrationRaf = 0
+    let resizeTimer = 0
     let previous = 0
     const calibrate = (now: number) => {
       if (previous > 0) baselineIntervalsRef.current.push(now - previous)
@@ -141,8 +140,26 @@ export default function TransitionLab() {
         calibrationRaf = requestAnimationFrame(calibrate)
       }
     }
-    calibrationRaf = requestAnimationFrame(calibrate)
-    return () => cancelAnimationFrame(calibrationRaf)
+    const restartCalibration = () => {
+      cancelAnimationFrame(calibrationRaf)
+      baselineIntervalsRef.current = []
+      previous = 0
+      if (!document.hidden) calibrationRaf = requestAnimationFrame(calibrate)
+    }
+    const onVisibilityChange = () => restartCalibration()
+    const onResize = () => {
+      window.clearTimeout(resizeTimer)
+      resizeTimer = window.setTimeout(restartCalibration, 180)
+    }
+    restartCalibration()
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('resize', onResize)
+    return () => {
+      cancelAnimationFrame(calibrationRaf)
+      window.clearTimeout(resizeTimer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('resize', onResize)
+    }
   }, [])
 
   useEffect(() => () => {
