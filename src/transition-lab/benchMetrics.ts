@@ -69,7 +69,8 @@ export type RunReport = {
   eyeSubmitMaxMs: number
   phases: PhaseSummary[]
   worstPhase: BenchPhase
-  verdict: 'pass' | 'review' | 'fail'
+  verdict: 'pass' | 'review' | 'fail' | 'invalid'
+  invalidReason: string | null
   frames: FrameSample[]
 }
 
@@ -84,7 +85,7 @@ export type AggregateReport = {
   maxCluster: number
   longTaskCount: number
   worstPhase: BenchPhase
-  verdict: 'pass' | 'review' | 'fail'
+  verdict: 'pass' | 'review' | 'fail' | 'invalid'
   latest: RunReport
 }
 
@@ -233,14 +234,23 @@ export function summarizeRun({
   const durationMs = frames.reduce((totalMs, frame) => totalMs + frame.intervalMs, 0)
   const missedRatio = total.missedRefreshes / Math.max(1, total.frameCount + total.missedRefreshes)
   const maxLongTaskMs = Math.max(0, ...longTasks.map((task) => task.durationMs))
-  const verdict = verdictFor(
-    total.p95Ms,
-    total.p99Ms,
-    missedRatio,
-    total.longestCluster,
-    maxLongTaskMs,
-    refreshBudgetMs,
-  )
+  // Chromium reduces background requestAnimationFrame to almost exactly 1 Hz.
+  // That is not an animation result and must never be reported as a site
+  // failure. A real main-thread freeze would also produce a matching Long Task.
+  const oneHzFrames = frames.filter((frame) => frame.intervalMs >= 850 && frame.intervalMs <= 1150).length
+  const invalidReason = oneHzFrames >= 2 && longTasks.length === 0
+    ? 'background tab throttling detected — keep this lab in the foreground'
+    : null
+  const verdict = invalidReason
+    ? 'invalid'
+    : verdictFor(
+        total.p95Ms,
+        total.p99Ms,
+        missedRatio,
+        total.longestCluster,
+        maxLongTaskMs,
+        refreshBudgetMs,
+      )
 
   return {
     refreshBudgetMs,
@@ -263,6 +273,7 @@ export function summarizeRun({
     phases,
     worstPhase,
     verdict,
+    invalidReason,
     frames,
   }
 }
@@ -270,22 +281,26 @@ export function summarizeRun({
 export function aggregateRuns(reports: RunReport[]): AggregateReport {
   if (!reports.length) throw new Error('Cannot aggregate an empty benchmark')
   const latest = reports.at(-1)!
-  const worstReport = [...reports].sort((a, b) => b.p95Ms - a.p95Ms)[0]
-  const verdict = reports.some((report) => report.verdict === 'fail')
-    ? 'fail'
-    : reports.some((report) => report.verdict === 'review')
-      ? 'review'
-      : 'pass'
+  const validReports = reports.filter((report) => report.verdict !== 'invalid')
+  const comparableReports = validReports.length ? validReports : reports
+  const worstReport = [...comparableReports].sort((a, b) => b.p95Ms - a.p95Ms)[0]
+  const verdict = !validReports.length
+    ? 'invalid'
+    : validReports.some((report) => report.verdict === 'fail')
+      ? 'fail'
+      : validReports.some((report) => report.verdict === 'review')
+        ? 'review'
+        : 'pass'
   return {
     runs: reports.length,
-    refreshBudgetMs: median(reports.map((report) => report.refreshBudgetMs)),
-    estimatedHz: median(reports.map((report) => report.estimatedHz)),
-    medianP95Ms: median(reports.map((report) => report.p95Ms)),
-    worstP95Ms: Math.max(...reports.map((report) => report.p95Ms)),
-    worstFrameMs: Math.max(...reports.map((report) => report.maxMs)),
-    medianMissedRatio: median(reports.map((report) => report.missedRatio)),
-    maxCluster: Math.max(...reports.map((report) => report.longestCluster)),
-    longTaskCount: reports.reduce((sum, report) => sum + report.longTaskCount, 0),
+    refreshBudgetMs: median(comparableReports.map((report) => report.refreshBudgetMs)),
+    estimatedHz: median(comparableReports.map((report) => report.estimatedHz)),
+    medianP95Ms: median(comparableReports.map((report) => report.p95Ms)),
+    worstP95Ms: Math.max(...comparableReports.map((report) => report.p95Ms)),
+    worstFrameMs: Math.max(...comparableReports.map((report) => report.maxMs)),
+    medianMissedRatio: median(comparableReports.map((report) => report.missedRatio)),
+    maxCluster: Math.max(...comparableReports.map((report) => report.longestCluster)),
+    longTaskCount: comparableReports.reduce((sum, report) => sum + report.longTaskCount, 0),
     worstPhase: worstReport.worstPhase,
     verdict,
     latest,

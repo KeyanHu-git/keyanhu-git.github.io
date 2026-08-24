@@ -57,6 +57,10 @@ export default function PerformanceBench({
             <span data-verdict={report!.verdict}><small>verdict</small>{report!.verdict}</span>
           </div>
 
+          {latest.invalidReason && (
+            <p className={styles.benchInvalid} role="status">{latest.invalidReason}</p>
+          )}
+
           <div
             className={styles.frameStrip}
             role="img"

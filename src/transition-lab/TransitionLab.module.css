@@ -179,6 +179,16 @@
 .benchMetrics [data-verdict='pass'] { color: #98bba2; }
 .benchMetrics [data-verdict='review'] { color: #d6b377; }
 .benchMetrics [data-verdict='fail'] { color: var(--accent); }
+.benchMetrics [data-verdict='invalid'] { color: rgba(240, 238, 233, 0.46); }
+
+.benchInvalid {
+  margin: 8px 0 0;
+  color: #d6b377;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  line-height: 1.45;
+  text-transform: uppercase;
+}
 
 .frameStrip {
   display: flex;
