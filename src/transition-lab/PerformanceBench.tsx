@@ -127,6 +127,9 @@ export default function PerformanceBench({
             <span>long tasks · {report!.longTaskCount}</span>
             <span>react p95 · {latest.reactCommitP95Ms.toFixed(2)} ms</span>
             <span>eye submit max · {latest.eyeSubmitMaxMs.toFixed(2)} ms</span>
+            <span>main CPU p95 / max · {latest.mainFrameCpuP95Ms.toFixed(2)} / {latest.mainFrameCpuMaxMs.toFixed(2)} ms</span>
+            <span>main sim / submit max · {latest.mainSimulationMaxMs.toFixed(2)} / {latest.mainSubmitMaxMs.toFixed(2)} ms</span>
+            <span>transport · {latest.transportPlan}</span>
             <span>continuity peak · {phaseLabel(latest.worstContinuityPhase)}</span>
           </footer>
         </>

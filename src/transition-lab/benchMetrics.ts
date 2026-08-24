@@ -26,6 +26,10 @@ export type FrameSample = {
   elapsedMs: number
   eyeSubmitMs: number | null
   eyeRuntimeState: string
+  mainFrameCpuMs: number | null
+  mainSimulationMs: number | null
+  mainSubmitMs: number | null
+  simulationCohorts: number | null
   motionEnergy: number | null
   alphaMass: number | null
   meanParticleSize: number | null
@@ -72,6 +76,11 @@ export type RunReport = {
   maxLongTaskMs: number
   reactCommitP95Ms: number
   eyeSubmitMaxMs: number
+  mainFrameCpuP95Ms: number
+  mainFrameCpuMaxMs: number
+  mainSimulationMaxMs: number
+  mainSubmitMaxMs: number
+  transportPlan: string
   continuitySpikeCount: number
   maxContinuityZ: number
   worstContinuityPhase: BenchPhase
@@ -243,12 +252,14 @@ export function summarizeRun({
   longTasks,
   reactCommits,
   displayBudgetMs,
+  transportPlan,
 }: {
   frames: FrameSample[]
   baselineIntervals: number[]
   longTasks: LongTaskSample[]
   reactCommits: ReactCommitSample[]
   displayBudgetMs?: number | null
+  transportPlan?: string
 }): RunReport {
   const continuity = annotateContinuity(frames)
   const annotatedFrames = continuity.frames
@@ -304,6 +315,11 @@ export function summarizeRun({
     maxLongTaskMs,
     reactCommitP95Ms: percentile(reactCommits.map((commit) => commit.durationMs), 0.95),
     eyeSubmitMaxMs: Math.max(0, ...annotatedFrames.map((frame) => frame.eyeSubmitMs ?? 0)),
+    mainFrameCpuP95Ms: percentile(annotatedFrames.map((frame) => frame.mainFrameCpuMs ?? 0), 0.95),
+    mainFrameCpuMaxMs: Math.max(0, ...annotatedFrames.map((frame) => frame.mainFrameCpuMs ?? 0)),
+    mainSimulationMaxMs: Math.max(0, ...annotatedFrames.map((frame) => frame.mainSimulationMs ?? 0)),
+    mainSubmitMaxMs: Math.max(0, ...annotatedFrames.map((frame) => frame.mainSubmitMs ?? 0)),
+    transportPlan: transportPlan ?? 'unknown',
     continuitySpikeCount: continuity.spikeCount,
     maxContinuityZ: continuity.maxZ,
     worstContinuityPhase: continuity.worstPhase,

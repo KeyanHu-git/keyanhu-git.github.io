@@ -31,6 +31,7 @@ import {
 } from '../flow/dissolveDesign'
 import PerformanceBench from './PerformanceBench'
 import { getMeasuredRefreshBudget } from '../performance/refreshRate'
+import { runtimeFrameTelemetry } from '../performance/runtimeTelemetry'
 import {
   aggregateRuns,
   phaseAt,
@@ -54,6 +55,7 @@ type ActiveBenchRun = {
   observer: PerformanceObserver | null
   eyeCanvas: HTMLCanvasElement | null
   mainCanvas: HTMLCanvasElement | null
+  transportPlan: string
 }
 
 type BenchQueue = {
@@ -187,6 +189,7 @@ export default function TransitionLab() {
       observer: null,
       eyeCanvas: document.querySelector<HTMLCanvasElement>('canvas[aria-label*="breathing particle eye"]'),
       mainCanvas: document.querySelector<HTMLCanvasElement>('canvas[data-particle-field="main"]'),
+      transportPlan: document.querySelector<HTMLCanvasElement>('canvas[data-particle-field="main"]')?.dataset.transportPlan ?? 'unknown',
     }
     if ('PerformanceObserver' in window) {
       try {
@@ -211,7 +214,9 @@ export default function TransitionLab() {
     if (!activeRun) return
     const intervalMs = now - activeRun.lastFrameAt
     activeRun.lastFrameAt = now
-    const eyeSubmit = Number(activeRun.eyeCanvas?.dataset.submitMs)
+    const eyeSubmit = runtimeFrameTelemetry.eye.rendered
+      ? runtimeFrameTelemetry.eye.submitMs
+      : 0
     const motionEnergy = Number(activeRun.mainCanvas?.dataset.motionEnergy)
     const alphaMass = Number(activeRun.mainCanvas?.dataset.alphaMass)
     const meanParticleSize = Number(activeRun.mainCanvas?.dataset.meanParticleSize)
@@ -222,6 +227,10 @@ export default function TransitionLab() {
       elapsedMs: now - activeRun.startedAt,
       eyeSubmitMs: Number.isFinite(eyeSubmit) ? eyeSubmit : null,
       eyeRuntimeState: activeRun.eyeCanvas?.dataset.runtimeState ?? 'not-mounted',
+      mainFrameCpuMs: runtimeFrameTelemetry.main.frameCpuMs,
+      mainSimulationMs: runtimeFrameTelemetry.main.simulationMs,
+      mainSubmitMs: runtimeFrameTelemetry.main.submitMs,
+      simulationCohorts: runtimeFrameTelemetry.main.cohorts,
       motionEnergy: Number.isFinite(motionEnergy) ? motionEnergy : null,
       alphaMass: Number.isFinite(alphaMass) ? alphaMass : null,
       meanParticleSize: Number.isFinite(meanParticleSize) ? meanParticleSize : null,
@@ -239,6 +248,7 @@ export default function TransitionLab() {
       longTasks: activeRun.longTasks,
       reactCommits: activeRun.reactCommits,
       displayBudgetMs: getMeasuredRefreshBudget(),
+      transportPlan: activeRun.transportPlan,
     })
   }
 
