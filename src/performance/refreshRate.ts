@@ -33,3 +33,47 @@ export function inferRefreshBudget(intervals: number[]) {
     : observed
 }
 
+let monitorStarted = false
+let monitorRaf = 0
+let measuredBudgetMs: number | null = null
+let monitorSamples: number[] = []
+
+/**
+ * Start before React mounts so this callback enters the RAF queue ahead of
+ * the expensive scene loops. It samples presentation timestamps only; after
+ * calibration it stops, so production does not retain a second render loop.
+ */
+export function startDisplayRefreshMonitor() {
+  if (monitorStarted || typeof window === 'undefined') return
+  monitorStarted = true
+  let previous = 0
+  const tick = (now: number) => {
+    // Queue first: later scene work cannot make the probe miss registration
+    // for the next presentation tick.
+    monitorRaf = window.requestAnimationFrame(tick)
+    if (previous > 0) {
+      const interval = now - previous
+      if (interval >= 1.4 && interval <= 50) monitorSamples.push(interval)
+    }
+    previous = now
+    if (monitorSamples.length >= 180) {
+      measuredBudgetMs = inferRefreshBudget(monitorSamples)
+      window.cancelAnimationFrame(monitorRaf)
+      monitorRaf = 0
+    }
+  }
+  const restart = () => {
+    if (document.hidden) return
+    if (monitorRaf) window.cancelAnimationFrame(monitorRaf)
+    monitorSamples = []
+    previous = 0
+    monitorRaf = window.requestAnimationFrame(tick)
+  }
+  document.addEventListener('visibilitychange', restart)
+  window.addEventListener('resize', restart)
+  restart()
+}
+
+export function getMeasuredRefreshBudget() {
+  return measuredBudgetMs
+}

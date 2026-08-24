@@ -242,17 +242,22 @@ export function summarizeRun({
   baselineIntervals,
   longTasks,
   reactCommits,
+  displayBudgetMs,
 }: {
   frames: FrameSample[]
   baselineIntervals: number[]
   longTasks: LongTaskSample[]
   reactCommits: ReactCommitSample[]
+  displayBudgetMs?: number | null
 }): RunReport {
   const continuity = annotateContinuity(frames)
   const annotatedFrames = continuity.frames
-  const refreshBudgetMs = inferRefreshBudget(baselineIntervals.length
+  const sampledBudgetMs = inferRefreshBudget(baselineIntervals.length
     ? baselineIntervals
     : annotatedFrames.map((frame) => frame.intervalMs))
+  const refreshBudgetMs = displayBudgetMs && displayBudgetMs > 0
+    ? Math.min(displayBudgetMs, sampledBudgetMs)
+    : sampledBudgetMs
   const total = summarizeFrames(annotatedFrames, refreshBudgetMs)
   const phaseIds = [...new Set(annotatedFrames.map((frame) => frame.phase))]
   const phases = phaseIds.map((id): PhaseSummary => {

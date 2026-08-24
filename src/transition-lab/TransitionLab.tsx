@@ -30,6 +30,7 @@ import {
   type EyeEntryDesign,
 } from '../flow/dissolveDesign'
 import PerformanceBench from './PerformanceBench'
+import { getMeasuredRefreshBudget } from '../performance/refreshRate'
 import {
   aggregateRuns,
   phaseAt,
@@ -233,6 +234,7 @@ export default function TransitionLab() {
       baselineIntervals: baselineIntervalsRef.current,
       longTasks: activeRun.longTasks,
       reactCommits: activeRun.reactCommits,
+      displayBudgetMs: getMeasuredRefreshBudget(),
     })
   }
 
