@@ -309,7 +309,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     },
     resetHistory,
     dispose() {
-      loop.stop()
+      loop.dispose()
       ro.disconnect()
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseleave', onLeave)

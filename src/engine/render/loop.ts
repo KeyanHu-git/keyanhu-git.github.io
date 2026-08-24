@@ -18,10 +18,10 @@ import {
   applyTitleTargetPlan,
   assignFromRandom,
   assignToOptimal,
-  buildTitleTargetPlan,
   commitArrival,
   type TitleTargetPlan,
 } from '../pools/titleField'
+import { TitlePlanCompiler } from '../transport/titlePlanCompiler'
 import { applyParticleForces } from './forces'
 import { runInteractions } from './interactions'
 import { flapState, updateFlapPhase } from '../motion/flap'
@@ -98,6 +98,7 @@ export interface RenderLoopDeps {
 export interface RenderLoopHandle {
   start(): void
   stop(): void
+  dispose(): void
   isRunning(): boolean
   prepareTransition(field: TargetField): boolean
 }
@@ -115,6 +116,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let lastNextField: TargetField | null = null
   let preparedFromField: TargetField | null = null
   const preparedPlans = new Map<TargetField, TitleTargetPlan>()
+  const pendingPlans = new Set<TargetField>()
+  const titlePlanCompiler = new TitlePlanCompiler()
+  let planGeneration = 0
   let introStarted = false
   let introStart = 0
   let introDone = !!debugFreeze
@@ -235,6 +239,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       lastCurrentField = stage.currentField
       preparedFromField = stage.currentField
       preparedPlans.clear()
+      pendingPlans.clear()
+      planGeneration += 1
     }
     // (b) nextField identity changed
     if (stage.nextField !== lastNextField) {
@@ -251,6 +257,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         }
       }
       preparedPlans.clear()
+      pendingPlans.clear()
+      planGeneration += 1
       lastNextField = stage.nextField
     }
 
@@ -1415,12 +1423,34 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       if (preparedFromField !== stage.currentField) {
         preparedFromField = stage.currentField
         preparedPlans.clear()
+        pendingPlans.clear()
+        planGeneration += 1
       }
-      if (preparedPlans.has(field)) return true
+      if (preparedPlans.has(field) || pendingPlans.has(field)) return true
       const startedAt = performance.now()
-      preparedPlans.set(field, buildTitleTargetPlan(particles, titleIdx, field))
+      const sourceField = stage.currentField
+      const generation = planGeneration
+      pendingPlans.add(field)
+      void titlePlanCompiler.compile(particles, titleIdx, field).then((plan) => {
+        pendingPlans.delete(field)
+        if (
+          generation !== planGeneration
+          || stage.currentField !== sourceField
+          || stage.nextField !== null
+        ) return
+        preparedPlans.set(field, plan)
+        if (collectVisualTelemetry && telemetryCanvas) {
+          telemetryCanvas.dataset.transportPlan = 'worker-ready'
+          telemetryCanvas.dataset.transportPrepareMs = (performance.now() - startedAt).toFixed(2)
+        }
+      }).catch(() => {
+        pendingPlans.delete(field)
+        if (collectVisualTelemetry && telemetryCanvas) {
+          telemetryCanvas.dataset.transportPlan = 'worker-failed'
+        }
+      })
       if (collectVisualTelemetry && telemetryCanvas) {
-        telemetryCanvas.dataset.transportPrepareMs = (performance.now() - startedAt).toFixed(2)
+        telemetryCanvas.dataset.transportCaptureMs = (performance.now() - startedAt).toFixed(2)
       }
       return true
     },
@@ -1436,6 +1466,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         cancelAnimationFrame(raf)
         raf = 0
       }
+    },
+    dispose() {
+      running = false
+      if (raf) cancelAnimationFrame(raf)
+      raf = 0
+      titlePlanCompiler.dispose()
+      preparedPlans.clear()
+      pendingPlans.clear()
     },
     isRunning() { return running }
   }
