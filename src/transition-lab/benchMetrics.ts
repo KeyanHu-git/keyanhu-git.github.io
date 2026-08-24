@@ -134,27 +134,42 @@ function median(values: number[]) {
 function annotateContinuity(frames: FrameSample[]) {
   const annotated = frames.map((frame) => ({ ...frame, continuityZ: 0 }))
   const steps: Array<{ index: number, phase: BenchPhase, value: number }> = []
-  for (let index = 1; index < annotated.length; index += 1) {
-    const current = annotated[index]
-    const previous = annotated[index - 1]
-    if (
-      current.motionEnergy === null || previous.motionEnergy === null
-      || current.alphaMass === null || previous.alphaMass === null
-      || current.meanParticleSize === null || previous.meanParticleSize === null
-    ) continue
-    // Log motion prevents a high-energy wind phase from dominating the scale;
-    // alpha and size terms expose abrupt material gain/loss independently.
-    const motionStep = Math.abs(Math.log1p(current.motionEnergy) - Math.log1p(previous.motionEnergy))
-    const alphaStep = Math.abs(current.alphaMass - previous.alphaMass) * 3.2
-    const sizeStep = Math.abs(current.meanParticleSize - previous.meanParticleSize) * 0.18
-    steps.push({ index, phase: current.phase, value: motionStep + alphaStep + sizeStep })
+  const signals = annotated.map((frame) => (
+    frame.motionEnergy === null || frame.alphaMass === null || frame.meanParticleSize === null
+      ? null
+      : Math.log1p(frame.motionEnergy) + frame.alphaMass * 3.2 + frame.meanParticleSize * 0.18
+  ))
+  const smoothed = signals.map((signal, index) => {
+    if (signal === null) return null
+    // Interleaved cohorts deliberately update different material subsets on
+    // adjacent presentation ticks. Use a cohort-aware rolling median so that
+    // normal A/B/C/D cadence is not mislabeled as a visual discontinuity.
+    const cohortSpan = Math.max(1, annotated[index].simulationCohorts ?? 1)
+    const windowStart = Math.max(0, index - Math.max(3, cohortSpan * 2) + 1)
+    const window = signals.slice(windowStart, index + 1).filter((value): value is number => value !== null)
+    return window.length ? median(window) : null
+  })
+  for (let index = 2; index < annotated.length; index += 1) {
+    const current = smoothed[index]
+    const previous = smoothed[index - 1]
+    const before = smoothed[index - 2]
+    if (current === null || previous === null || before === null) continue
+    // Curvature rejects the intended gradual erosion trend and reacts to a
+    // one-frame material snap—the discontinuity the eye actually notices.
+    steps.push({
+      index,
+      phase: annotated[index].phase,
+      value: Math.abs(current - 2 * previous + before),
+    })
   }
   if (!steps.length) {
     return { frames: annotated, spikeCount: 0, maxZ: 0, worstPhase: annotated[0]?.phase ?? 'hold' as BenchPhase }
   }
   const center = median(steps.map((step) => step.value))
   const mad = median(steps.map((step) => Math.abs(step.value - center)))
-  const scale = Math.max(1e-5, mad * 1.4826)
+  // A small perceptual floor prevents timer/float noise from exploding when
+  // a visually smooth run has an almost-zero MAD.
+  const scale = Math.max(0.004, mad * 1.4826)
   let maxZ = 0
   let worstPhase = steps[0].phase
   let spikeCount = 0

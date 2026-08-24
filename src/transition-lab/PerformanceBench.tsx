@@ -86,7 +86,7 @@ export default function PerformanceBench({
           </div>
 
           <div className={styles.continuityLabel}>
-            <span>particle continuity</span>
+            <span>particle continuity · diagnostic</span>
             <span>{latest.continuitySpikeCount} robust spikes · max z {latest.maxContinuityZ.toFixed(1)}</span>
           </div>
           <div
