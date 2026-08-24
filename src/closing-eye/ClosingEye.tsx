@@ -1057,10 +1057,20 @@ export default function ClosingEye({
           ? clamp01(sourcedEntrance)
         : externalEntranceProgressRef.current !== undefined
           ? clamp01(externalEntranceProgressRef.current)
-        : entranceModeRef.current === "scrub"
+          : entranceModeRef.current === "scrub"
           ? entranceScrubRef.current
           : autoEntranceProgress;
       const rawExitProgress = sourcedProgress?.exitProgress ?? exitProgressRef.current;
+      const sceneOpacity = clamp01(sourcedProgress?.sceneOpacity ?? 1);
+      canvas.style.opacity = sceneOpacity.toFixed(4);
+      // During the long wind phase the prepared eye owns only a cheap RAF
+      // check. Do not clear or submit the 35k-particle scene before its first
+      // visible photon; the exact handoff no longer depends on React cadence.
+      if (sceneOpacity <= 0.0001 && rawExitProgress <= 0.0001) {
+        canvas.dataset.runtimeState = "active-latent";
+        return false;
+      }
+      canvas.dataset.runtimeState = "active";
       const exitAmount = reducedMotion
         ? (rawExitProgress > 0 ? 1 : 0)
         : smootherStep(rawExitProgress);
@@ -1323,7 +1333,7 @@ export default function ClosingEye({
       pointer.targetY = 0;
       lastTickTime = introStartedAt;
       pausedFrameDrawn = false;
-      if (renderer) draw(introStartedAt, 16.7);
+      if (renderer && activeRef.current && pageVisible) draw(introStartedAt, 16.7);
     }
 
     function move(event: PointerEvent) {
