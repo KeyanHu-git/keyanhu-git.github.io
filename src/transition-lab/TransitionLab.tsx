@@ -261,7 +261,10 @@ export default function TransitionLab() {
               queue.reports.push(report)
               setBenchCompletedRuns(queue.reports.length)
               setBenchReport(aggregateRuns(queue.reports))
-              if (queue.reports.length < queue.target) {
+              if (report.verdict === 'invalid') {
+                benchQueueRef.current = null
+                setBenchRunning(false)
+              } else if (queue.reports.length < queue.target) {
                 benchDelayRef.current = window.setTimeout(() => {
                   benchDelayRef.current = 0
                   startReplay(true)
