@@ -349,7 +349,7 @@ type ClosingEyeProps = {
   startSettled?: boolean;
   dissolveDesign?: DissolveDesign;
   entranceProgress?: number;
-  progressSource?: () => { entranceProgress?: number; exitProgress: number };
+  progressSource?: () => { entranceProgress?: number; exitProgress: number; sceneOpacity?: number };
 };
 
 export default function ClosingEye({

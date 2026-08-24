@@ -40,7 +40,7 @@ export default function FinalEyeScene({
   /** DEV studio hook: keep the latent eye field hidden before handoff. */
   opacity?: number
   /** Imperative high-frequency transport source; avoids React at 360 Hz. */
-  progressSource?: () => { entranceProgress?: number; exitProgress: number }
+  progressSource?: () => { entranceProgress?: number; exitProgress: number; sceneOpacity?: number }
 }) {
   if (!prepare) return null
 

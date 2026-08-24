@@ -55,6 +55,11 @@ function smoothstep01(value: number): number {
   return x * x * (3 - 2 * x)
 }
 
+function smootherStep01(value: number): number {
+  const x = Math.max(0, Math.min(1, value))
+  return x * x * x * (x * (x * 6 - 15) + 10)
+}
+
 const initialState: PageState = {
   currentId: PAGES[0].id,
   toId: null,
@@ -157,15 +162,17 @@ export const pageController = {
       return {
         entranceProgress: Math.max(0, Math.min(1, (s.progress - WIND_EYE_START) / (1 - WIND_EYE_START))),
         exitProgress: 0,
+        sceneOpacity: smootherStep01((s.progress - WIND_EYE_START) / 0.055),
       }
     }
     if (s.currentId === 'about') {
       return {
         entranceProgress: 1,
         exitProgress: s.toId ? loopEyeExitProgress(s.progress) : 0,
+        sceneOpacity: 1,
       }
     }
-    return { entranceProgress: undefined, exitProgress: 0 }
+    return { entranceProgress: undefined, exitProgress: 0, sceneOpacity: 0 }
   },
 
   /** DEV-only manual transport used by the 04 -> 01 transition studio. */

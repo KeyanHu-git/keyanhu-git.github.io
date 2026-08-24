@@ -243,11 +243,23 @@ void main() {
   bool solarMode = mode > 1.5 && mode < 2.5;
   bool afterimageMode = mode > 2.5 && mode < 3.5;
   bool livingMode = mode > 3.5;
+  float coherentPhase = a_phase.z;
+  float exitMoveStart = 0.0;
+  float exitMove = 0.0;
+  float exitVisibility = 1.0;
+  float energyBloom = 0.0;
+  float energyCarrier = smootherStep((baseAlpha - 0.50) / 0.40)
+    * smootherStep((a_phase.z - 0.42) / 0.48);
+
+  // The entire 03 -> 04 entrance and living gaze use exitProgress = 0.
+  // This uniform-coherent branch avoids evaluating every dissolve topology
+  // six times per particle quad when its mathematical contribution is zero.
+  if (u_exitProgress > 0.0001) {
   float structuralAngle = lid
     ? atan(a_flow.x, a_flow.y)
     : atan(a_openPosition.y - u_center.y, a_openPosition.x - u_center.x);
   float structuralPhase = fract(structuralAngle / 6.2831853 + 1.0);
-  float coherentPhase = mix(structuralPhase, exitPhase, lid ? 0.12 : 0.28);
+  coherentPhase = mix(structuralPhase, exitPhase, lid ? 0.12 : 0.28);
   float anatomyOrder = lid
     ? (a_revealAt - 0.23) * 1.45 + a_blink.x * 0.52
     : layer < 1.5 ? 0.34 + coherentPhase * 0.16
@@ -263,8 +275,8 @@ void main() {
     : afterimageMode
       ? anatomyOrder * 0.20 + exitPhase * 0.04
       : anatomyOrder * 0.24 + exitPhase * 0.035;
-  float exitMoveStart = startBase + startSpread;
-  float exitMove = smootherStep((u_exitProgress - exitMoveStart) / max(0.001, 0.94 - exitMoveStart));
+  exitMoveStart = startBase + startSpread;
+  exitMove = smootherStep((u_exitProgress - exitMoveStart) / max(0.001, 0.94 - exitMoveStart));
   vec2 tissueTangent = lid
     ? direction
     : normalize(direction * 0.28 + vec2(-direction.y, direction.x) * 0.96);
@@ -305,14 +317,13 @@ void main() {
     : afterimageMode
       ? (lid ? 0.53 : 0.19) + anatomyOrder * 0.16
       : (lid ? 0.46 : 0.15) + anatomyOrder * 0.20;
-  float exitVisibility = 1.0 - smootherStep(
+  exitVisibility = 1.0 - smootherStep(
     (u_exitProgress - exitFadeStart) / max(0.001, 1.0 - exitFadeStart)
   );
-  float energyCarrier = smootherStep((baseAlpha - 0.50) / 0.40)
-    * smootherStep((a_phase.z - 0.42) / 0.48);
-  float energyBloom = baselineMode ? 0.0
+  energyBloom = baselineMode ? 0.0
     : sin(smootherStep((u_exitProgress - exitMoveStart) / 0.16) * 3.14159265)
       * (afterimageMode ? 0.10 : 0.16) * mix(0.18, 1.0, energyCarrier);
+  }
 
   float latentAmount = 1.0 - formation;
   vec2 latentOrbit = vec2(
@@ -357,12 +368,15 @@ void main() {
   v_alpha = min(1.0, baseAlpha * u_brightness * layerGain * twinkle * revealGain * blinkTension * flowLift * opticalGain) * exitVisibility * (1.0 + energyBloom * 0.42);
   vec3 warmMemory = vec3(217.0, 119.0, 87.0) / 255.0;
   vec3 coolMemory = vec3(112.0, 137.0, 255.0) / 255.0;
-  float chromaTravel = smootherStep((u_exitProgress - exitMoveStart) / max(0.001, 0.86 - exitMoveStart));
-  vec3 migrationColor = mix(warmMemory, coolMemory, smootherStep((coherentPhase - 0.20) / 0.68));
-  float colorAmount = baselineMode ? 0.0 : chromaTravel * (
-    afterimageMode ? 0.44 : livingMode ? 0.34 : solarMode ? 0.28 : 0.22
-  );
-  v_color = mix(a_color, migrationColor, colorAmount);
+  v_color = a_color;
+  if (u_exitProgress > 0.0001) {
+    float chromaTravel = smootherStep((u_exitProgress - exitMoveStart) / max(0.001, 0.86 - exitMoveStart));
+    vec3 migrationColor = mix(warmMemory, coolMemory, smootherStep((coherentPhase - 0.20) / 0.68));
+    float colorAmount = baselineMode ? 0.0 : chromaTravel * (
+      afterimageMode ? 0.44 : livingMode ? 0.34 : solarMode ? 0.28 : 0.22
+    );
+    v_color = mix(a_color, migrationColor, colorAmount);
+  }
 
   // Uniform geometric shrinking exposes the sampling lattice on a compact
   // display. Keep a deterministic minority of bright grains near full size,
