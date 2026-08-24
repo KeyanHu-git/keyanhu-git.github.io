@@ -382,7 +382,13 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           Math.min(3, (frameNow - cohortLastUpdateAt[activeCohort]) / referenceFrameMs),
         )
     cohortLastUpdateAt[activeCohort] = frameNow
-    for (let i = 0; i < particles.length; i++) {
+    // Walk only the cohort that owns this presentation tick. The previous
+    // implementation still visited all 35,424 objects and used modulo to
+    // reject 1/2–3/4 of them; at 240–360 Hz that branch-only scan could cost
+    // more than the useful simulation. The complete GPU buffer is retained,
+    // so skipped cohorts keep their last valid values and every particle is
+    // still drawn on every frame.
+    for (let i = activeCohort; i < particles.length; i += activeCohorts) {
       const p = particles[i]
       let o = i * STRIDE
       const isTitle     = p.src === 'title'
@@ -420,8 +426,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // the complete draw buffer and update different material samples each
       // refresh; their time step expands by the same factor, so motion speed
       // and damping remain wall-clock invariant on 60–360 Hz displays.
-      if (activeCohorts > 1 && i % activeCohorts !== activeCohort) continue
-
       // Inline the tiny flow field to avoid allocating one [x, y] tuple per
       // particle per frame. The equations and values are unchanged.
       const fx = Math.sin(p.y * 0.0035 + t * 0.4) - Math.cos(p.x * 0.0026 + t * 0.3) * 0.6
