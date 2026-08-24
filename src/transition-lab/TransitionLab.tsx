@@ -70,8 +70,9 @@ const ENTRY_NOTES: Record<EyeEntryDesign, string> = {
   'wind-dissolve': 'brief hold, then each particle shrinks, darkens, and leaves in the wind',
 }
 
-// Establish the inspected state before the particle canvas mounts.
-pageController.setLabEyeEntrance(0)
+// Establish an idle source before the particle canvas mounts. The worker can
+// then prepare the exact 03 -> 04 transport before the first measured replay.
+pageController.setLabIdle('earth-observation')
 
 function clamp01(value: number) {
   return Math.max(0, Math.min(1, value))
@@ -120,6 +121,8 @@ export default function TransitionLab() {
   const [benchRunning, setBenchRunning] = useState(false)
   const [benchCompletedRuns, setBenchCompletedRuns] = useState(0)
   const rafRef = useRef(0)
+  const preparationRafRef = useRef(0)
+  const replayGenerationRef = useRef(0)
   const benchDelayRef = useRef(0)
   const baselineIntervalsRef = useRef<number[]>([])
   const activeBenchRunRef = useRef<ActiveBenchRun | null>(null)
@@ -160,6 +163,7 @@ export default function TransitionLab() {
 
   useEffect(() => () => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
+    if (preparationRafRef.current) cancelAnimationFrame(preparationRafRef.current)
     if (benchDelayRef.current) window.clearTimeout(benchDelayRef.current)
     activeBenchRunRef.current?.observer?.disconnect()
   }, [])
@@ -244,9 +248,12 @@ export default function TransitionLab() {
   }
 
   function stop() {
+    replayGenerationRef.current += 1
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
+    if (preparationRafRef.current) cancelAnimationFrame(preparationRafRef.current)
     if (benchDelayRef.current) window.clearTimeout(benchDelayRef.current)
     rafRef.current = 0
+    preparationRafRef.current = 0
     benchDelayRef.current = 0
     cancelBenchRun()
     benchQueueRef.current = null
@@ -254,7 +261,29 @@ export default function TransitionLab() {
     setPlaying(false)
   }
 
-  function startReplay(measure: boolean) {
+  function waitForPreparedTransport(generation: number) {
+    return new Promise<void>((resolve) => {
+      const startedAt = performance.now()
+      const check = () => {
+        if (generation !== replayGenerationRef.current) {
+          resolve()
+          return
+        }
+        const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-particle-field="main"]')
+        const state = canvas?.dataset.transportPlan
+        if (state === 'worker-ready' || state === 'worker-failed' || performance.now() - startedAt >= 1200) {
+          preparationRafRef.current = 0
+          resolve()
+          return
+        }
+        preparationRafRef.current = requestAnimationFrame(check)
+      }
+      preparationRafRef.current = requestAnimationFrame(check)
+    })
+  }
+
+  async function startReplay(measure: boolean) {
+    const generation = ++replayGenerationRef.current
     setHistoryResetToken((value) => value + 1)
     setProgress(0)
     setPlaying(true)
@@ -263,6 +292,20 @@ export default function TransitionLab() {
     const duration = runRoute === 'eye-entry'
       ? runWindDissolve ? WIND_ENTRY_TOTAL_MS : FINAL_EYE_ENTRANCE_MS
       : LOOP_TRANSITION_MS
+
+    const mainCanvas = document.querySelector<HTMLCanvasElement>('canvas[data-particle-field="main"]')
+    if (mainCanvas) mainCanvas.dataset.transportPlan = 'awaiting-worker'
+    pageController.setLabIdle(runRoute === 'eye-entry' ? 'earth-observation' : 'about')
+    // Give the renderer one paint to commit the source field, then wait only
+    // for off-thread transport preparation. This wait is outside measurement.
+    await new Promise<void>((resolve) => {
+      preparationRafRef.current = requestAnimationFrame(() => {
+        preparationRafRef.current = 0
+        resolve()
+      })
+    })
+    await waitForPreparedTransport(generation)
+    if (generation !== replayGenerationRef.current) return
 
     // Reset both feedback textures before advancing the particle clock.
     rafRef.current = requestAnimationFrame(() => {
@@ -297,7 +340,7 @@ export default function TransitionLab() {
               } else if (queue.reports.length < queue.target) {
                 benchDelayRef.current = window.setTimeout(() => {
                   benchDelayRef.current = 0
-                  startReplay(true)
+                  void startReplay(true)
                 }, 420)
               } else {
                 // Do not render thousands of per-frame strip nodes between
@@ -316,7 +359,7 @@ export default function TransitionLab() {
 
   function replay() {
     stop()
-    startReplay(false)
+    void startReplay(false)
   }
 
   function runBenchmark() {
@@ -326,7 +369,7 @@ export default function TransitionLab() {
     setBenchReport(null)
     setBenchCompletedRuns(0)
     setBenchRunning(true)
-    startReplay(true)
+    void startReplay(true)
   }
 
   function scrub(next: number) {
@@ -343,8 +386,7 @@ export default function TransitionLab() {
     stop()
     if (route === 'eye-entry') setEntryDesign(next)
     else if (next !== 'wind-dissolve') setDissolveDesign(next)
-    if (route === 'eye-entry') pageController.setLabEyeEntrance(0)
-    else pageController.setLabTransition(0)
+    pageController.setLabIdle(route === 'eye-entry' ? 'earth-observation' : 'about')
     setProgress(0)
     setHistoryResetToken((value) => value + 1)
   }
@@ -353,8 +395,7 @@ export default function TransitionLab() {
     if (next === route) return
     stop()
     setRoute(next)
-    if (next === 'eye-entry') pageController.setLabEyeEntrance(0)
-    else pageController.setLabTransition(0)
+    pageController.setLabIdle(next === 'eye-entry' ? 'earth-observation' : 'about')
     setProgress(0)
     setHistoryResetToken((value) => value + 1)
   }

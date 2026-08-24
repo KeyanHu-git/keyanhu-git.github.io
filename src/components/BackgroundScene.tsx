@@ -120,8 +120,11 @@ export default function BackgroundScene({
         cancelIdleCallback?: (id: number) => void
       }
       let finished = false
-      const timeoutId = window.setTimeout(run, 900)
-      const idleId = idleWindow.requestIdleCallback?.(run, { timeout: 800 })
+      // Capturing the small typed-array snapshot is sub-millisecond; the
+      // expensive sort now runs in a Worker. Start it promptly enough that a
+      // fast reader cannot reach the next page before the plan is ready.
+      const timeoutId = window.setTimeout(run, 180)
+      const idleId = idleWindow.requestIdleCallback?.(run, { timeout: 120 })
       function run() {
         if (finished) return
         finished = true

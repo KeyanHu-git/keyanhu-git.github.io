@@ -374,13 +374,12 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // ===== SIM + WRITE BUFFER =====
     const activeCohorts = forceFullSimulation ? 1 : simulationCohorts
     const activeCohort = forceFullSimulation ? 0 : simulationCohort
-    const cohortElapsedMs = forceFullSimulation
-      ? frameNow - lastFrameAt + timeScale * referenceFrameMs
-      : frameNow - cohortLastUpdateAt[activeCohort]
-    const simulationTimeScale = Math.max(
-      0.25,
-      Math.min(3, cohortElapsedMs / referenceFrameMs),
-    )
+    const simulationTimeScale = forceFullSimulation
+      ? timeScale
+      : Math.max(
+          0.25,
+          Math.min(3, (frameNow - cohortLastUpdateAt[activeCohort]) / referenceFrameMs),
+        )
     cohortLastUpdateAt[activeCohort] = frameNow
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i]
