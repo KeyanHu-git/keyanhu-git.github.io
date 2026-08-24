@@ -1,5 +1,5 @@
 import { pageController } from '../flow/pageController'
-import { useStore } from '../flow/useStore'
+import { useStoreSelector } from '../flow/useStore'
 import { PAGES } from '../content/pages'
 import styles from './TOC.module.css'
 
@@ -10,10 +10,11 @@ import styles from './TOC.module.css'
  * assistive technology through each button's aria-label.
  */
 export default function TOC() {
-  const state = useStore(pageController.store)
+  const currentId = useStoreSelector(pageController.store, (state) => state.currentId)
+  const toId = useStoreSelector(pageController.store, (state) => state.toId)
   // Enter the closing layout before the eye arrives and retain it for the
   // complete about -> home exit while currentId is still `about`.
-  const closingMode = state.currentId === 'about' || state.toId === 'about'
+  const closingMode = currentId === 'about' || toId === 'about'
 
   return (
     <nav
@@ -22,8 +23,8 @@ export default function TOC() {
     >
       <ul>
         {PAGES.map((p) => {
-          const active = p.id === state.currentId
-          const pending = state.toId === p.id
+          const active = p.id === currentId
+          const pending = toId === p.id
           return (
             <li key={p.id}>
               <button

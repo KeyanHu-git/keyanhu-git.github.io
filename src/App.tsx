@@ -5,17 +5,12 @@ import PageStage from './components/PageStage'
 import TOC from './components/TOC'
 import { experienceController } from './flow/experienceController'
 import { installPageClick, installPageSwipe, installPageWheel } from './flow/input'
-import { loopEyeExitProgress, pageController } from './flow/pageController'
-import { useStore } from './flow/useStore'
+import { pageController } from './flow/pageController'
+import { useStore, useStoreSelector } from './flow/useStore'
 import styles from './App.module.css'
-import { WIND_EYE_START } from './flow/finalSceneTiming'
 
 const RESEARCH_TITLE_Y_RATIO = 0.2
 const RESEARCH_TITLE_SCALE = 0.88
-
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value))
-}
 
 /**
  * One single page. Particle cloud is the entire visual medium; HTML on
@@ -35,18 +30,13 @@ function isButterflyDebug(): boolean {
 export default function App() {
   const debug = isButterflyDebug()
   const experience = useStore(experienceController.store)
-  const page = useStore(pageController.store)
+  const currentId = useStoreSelector(pageController.store, (state) => state.currentId)
+  const toId = useStoreSelector(pageController.store, (state) => state.toId)
+  const eyeSessionId = useStoreSelector(pageController.store, (state) => state.eyeSessionId)
   const introDone = debug || experience.phase !== 'booting'
   const entered = debug || experience.phase === 'entered'
-  const closingPresent = page.currentId === 'about' || page.toId === 'about'
+  const closingPresent = currentId === 'about' || toId === 'about'
   const [closingPrepared, setClosingPrepared] = useState(false)
-  const closingExitProgress = page.currentId === 'about' && page.toId
-    ? loopEyeExitProgress(page.progress)
-    : 0
-  const enteringEye = page.currentId === 'earth-observation' && page.toId === 'about'
-  const eyeEntranceProgress = enteringEye
-    ? clamp01((page.progress - WIND_EYE_START) / (1 - WIND_EYE_START))
-    : undefined
   // Mount/activate is a discrete route decision. Exact eye visibility and
   // formation are pulled from pageController inside the renderer, avoiding a
   // 60 Hz React opacity staircase on 240/360 Hz displays.
@@ -83,10 +73,10 @@ export default function App() {
 
   useEffect(() => {
     if (debug) return
-    if (entered || page.currentId === 'earth-observation' || page.toId === 'about') {
+    if (entered || currentId === 'earth-observation' || toId === 'about') {
       preloadFinalEyeScene()
     }
-  }, [debug, entered, page.currentId, page.toId])
+  }, [debug, entered, currentId, toId])
 
   useEffect(() => {
     if (debug || !entered || closingPrepared) return
@@ -109,8 +99,8 @@ export default function App() {
 
   useEffect(() => {
     if (debug) return
-    if (page.toId === 'about' && !closingPrepared) setClosingPrepared(true)
-  }, [debug, closingPrepared, page.toId])
+    if (toId === 'about' && !closingPrepared) setClosingPrepared(true)
+  }, [debug, closingPrepared, toId])
 
   if (debug) {
     return (
@@ -131,9 +121,8 @@ export default function App() {
         prepare={closingPrepared || closingPresent}
         visible={closingPresent}
         active={closingActive}
-        sessionId={page.eyeSessionId}
-        exitProgress={closingExitProgress}
-        entranceProgress={eyeEntranceProgress}
+        sessionId={eyeSessionId}
+        exitProgress={0}
         progressSource={pageController.getEyeFrameProgress}
       />
       <div className={`${styles.chrome} ${entered ? styles.chromeReady : styles.chromeIntro}`}>
