@@ -1432,19 +1432,27 @@ export default function ClosingEye({
       const previousEntrance = externalEntranceProgressRef.current;
       const previousExit = exitProgressRef.current;
       const previousProgressSource = progressSourceRef.current;
-      progressSourceRef.current = undefined;
-      externalEntranceProgressRef.current = 1;
-      exitProgressRef.current = 0;
-      livingCycleStartedAt = warmTime - configRef.current.breathDuration * 1000;
-      draw(warmTime, 16.7);
-      canvas.dataset.warmPipelines = "particle,aperture,radial,earth";
-      externalEntranceProgressRef.current = previousEntrance;
-      exitProgressRef.current = previousExit;
-      progressSourceRef.current = previousProgressSource;
-      // Replace the representative frame in the same task, before the
-      // transparent host can ever be composited.
-      lastStudioUpdateAt = 0;
-      resetSession();
+      try {
+        progressSourceRef.current = undefined;
+        externalEntranceProgressRef.current = 1;
+        exitProgressRef.current = 0;
+        livingCycleStartedAt = warmTime - configRef.current.breathDuration * 1000;
+        draw(warmTime, 16.7);
+        canvas.dataset.warmPipelines = "particle,aperture,radial,earth";
+      } finally {
+        externalEntranceProgressRef.current = previousEntrance;
+        exitProgressRef.current = previousExit;
+        progressSourceRef.current = previousProgressSource;
+        // Warming deliberately leaves a complete eye in the framebuffer.
+        // Restore the authored scene opacity unconditionally—even while the
+        // renderer is inactive—so the route host can never expose that frame
+        // before the first real transition draw.
+        const restoredOpacity = clamp01(previousProgressSource?.().sceneOpacity ?? 1);
+        canvas.style.opacity = restoredOpacity.toFixed(4);
+        lastSceneOpacity = restoredOpacity;
+        lastStudioUpdateAt = 0;
+        resetSession();
+      }
     }
 
     function prepareGpuStage() {
