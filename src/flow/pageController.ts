@@ -82,6 +82,8 @@ let phaseT0 = 0
 let queuedId: PageId | null = null
 let queuedSpeed = 1
 let labMode = false
+let visibilityInstalled = false
+let hiddenAt = Number.NaN
 
 function commit(next: Partial<PageState>, forceUi = false) {
   state = { ...state, ...next }
@@ -138,15 +140,46 @@ function tick() {
   raf = requestAnimationFrame(tick)
 }
 
+function handleVisibilityChange() {
+  const now = performance.now()
+  if (document.hidden) {
+    if (!Number.isFinite(hiddenAt)) hiddenAt = now
+    if (raf) cancelAnimationFrame(raf)
+    raf = 0
+    return
+  }
+
+  if (Number.isFinite(hiddenAt)) {
+    if (state.phase === 'transitioning') {
+      // Freeze authored time while hidden. If a transition was requested
+      // after the tab was already hidden, only remove time since that request.
+      phaseT0 += now - Math.max(hiddenAt, phaseT0)
+    }
+    hiddenAt = Number.NaN
+  }
+  if (!labMode && !raf) raf = requestAnimationFrame(tick)
+}
+
 export const pageController = {
   init() {
-    if (!raf) {
+    if (!visibilityInstalled) {
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+      visibilityInstalled = true
+    }
+    if (document.hidden) {
+      if (!Number.isFinite(hiddenAt)) hiddenAt = performance.now()
+    } else if (!raf && !labMode) {
       phaseT0 = performance.now()
       raf = requestAnimationFrame(tick)
     }
   },
   dispose() {
     if (raf) { cancelAnimationFrame(raf); raf = 0 }
+    if (visibilityInstalled) {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      visibilityInstalled = false
+    }
+    hiddenAt = Number.NaN
   },
   store,
   // Renderers receive every authored frame without forcing the React tree to
