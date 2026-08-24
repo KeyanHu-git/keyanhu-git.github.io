@@ -448,8 +448,9 @@ export default function ClosingEye({
   useEffect(() => {
     const canvas = canvasRef.current!;
     if (!canvas) return;
-    const collectFrameTelemetry = import.meta.env.DEV
+    const collectStudioTelemetry = import.meta.env.DEV
       && window.location.pathname.endsWith("/transition-lab");
+    const collectFrameTelemetry = collectStudioTelemetry;
     let renderer: ReturnType<typeof EyeParticleRenderer.create> = null;
 
     let width = 0;
@@ -1118,7 +1119,7 @@ export default function ClosingEye({
       const earthReveal = earthRevealBase * (1 - exitAmount);
       const entranceStage = entranceStageAt(entranceProgress);
       lastEntranceProgressRef.current = entranceProgress;
-      if (time - lastStudioUpdateAt >= 40) {
+      if (collectStudioTelemetry && time - lastStudioUpdateAt >= 40) {
         if (entranceTimelineRef.current && document.activeElement !== entranceTimelineRef.current) {
           entranceTimelineRef.current.value = String(Math.round(entranceProgress * 1000));
         }
@@ -1289,12 +1290,12 @@ export default function ClosingEye({
           runtimeFrameTelemetry.eye.submitMs = submitDuration;
           runtimeFrameTelemetry.eye.rendered = rendered;
         }
-        if (rendered) {
+        if (collectStudioTelemetry && rendered) {
           submitTimeTotal += submitDuration;
           fpsFrameCount += 1;
         }
         const fpsElapsed = now - fpsWindowStarted;
-        if (fpsElapsed >= 750) {
+        if (collectStudioTelemetry && fpsElapsed >= 750) {
           const measuredFps = fpsFrameCount * 1000 / fpsElapsed;
           const averageSubmit = submitTimeTotal / Math.max(1, fpsFrameCount);
           canvas.dataset.fps = measuredFps.toFixed(1);
