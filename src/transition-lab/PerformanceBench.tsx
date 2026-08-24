@@ -1,5 +1,5 @@
-import type { AggregateReport, FrameSample } from './performanceBench'
-import { phaseLabel } from './performanceBench'
+import type { AggregateReport, FrameSample } from './benchMetrics'
+import { phaseLabel } from './benchMetrics'
 import styles from './TransitionLab.module.css'
 
 function frameGrade(frame: FrameSample, budgetMs: number) {
