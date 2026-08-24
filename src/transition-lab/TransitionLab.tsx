@@ -290,8 +290,8 @@ export default function TransitionLab() {
             if (report && queue) {
               queue.reports.push(report)
               setBenchCompletedRuns(queue.reports.length)
-              setBenchReport(aggregateRuns(queue.reports))
               if (report.verdict === 'invalid') {
+                setBenchReport(aggregateRuns(queue.reports))
                 benchQueueRef.current = null
                 setBenchRunning(false)
               } else if (queue.reports.length < queue.target) {
@@ -300,6 +300,9 @@ export default function TransitionLab() {
                   startReplay(true)
                 }, 420)
               } else {
+                // Do not render thousands of per-frame strip nodes between
+                // runs: the benchmark must not become its own workload.
+                setBenchReport(aggregateRuns(queue.reports))
                 benchQueueRef.current = null
                 setBenchRunning(false)
               }
@@ -383,7 +386,7 @@ export default function TransitionLab() {
   const note = entryRoute ? ENTRY_NOTES[entryDesign] : selectedDesign.note
 
   return (
-    <main className={styles.lab}>
+    <main className={`${styles.lab} ${benchRunning ? styles.benchmarking : ''}`}>
       <Profiler id="transition-scene" onRender={onProfileRender}>
         <>
           <BackgroundScene

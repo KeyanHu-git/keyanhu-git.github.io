@@ -96,6 +96,20 @@
   margin: 0 0 8px;
 }
 
+/* The studio chrome is not part of the production scene. Sampling a moving
+   WebGL canvas through two large backdrop blurs would measure the lab itself,
+   not the transition. Keep only an opaque, cheap progress header while a run
+   is active; the complete controls return after the final sample. */
+.benchmarking .console {
+  display: none;
+}
+
+.benchmarking .bench {
+  background: #030210;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
 .bench {
   position: fixed;
   z-index: 41;
