@@ -695,15 +695,6 @@ function getUniforms(gl: WebGL2RenderingContext, program: WebGLProgram, names: s
   return Object.fromEntries(names.map((name) => [name, gl.getUniformLocation(program, name)])) as ProgramUniforms;
 }
 
-function cubicPoint(p0: { x: number; y: number }, p1: { x: number; y: number }, p2: { x: number; y: number }, p3: { x: number; y: number }, t: number) {
-  const mt = 1 - t;
-  const a = mt * mt * mt;
-  const b = 3 * mt * mt * t;
-  const c = 3 * mt * t * t;
-  const d = t * t * t;
-  return { x: p0.x * a + p1.x * b + p2.x * c + p3.x * d, y: p0.y * a + p1.y * b + p2.y * c + p3.y * d };
-}
-
 const DEFAULT_CORNEA_DEPTH = Math.sqrt(1 - Math.min(0.94, (-0.405 / 0.62) ** 2 + (0.54 / 0.88) ** 2));
 
 function writeCorneaBasis(frame: EyeRenderFrame, centerX: number, centerY: number, target: Float32Array) {
@@ -892,7 +883,10 @@ export class EyeParticleRenderer {
 
     gl.disable(gl.STENCIL_TEST);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    this.prepareParticleProgram(frame);
+    // All particle uniforms remain valid after the radial/Earth programs.
+    // Rebinding the program is sufficient; uploading the same ~20 uniforms
+    // twice per frame only adds driver traffic.
+    gl.useProgram(this.particleProgram);
     this.drawParticleGroup(this.lidPoints, 0);
     this.drawParticleGroup(this.lidStreaks, 1);
     gl.bindVertexArray(null);
@@ -1120,15 +1114,23 @@ export class EyeParticleRenderer {
     vertices[cursor++] = frame.centerY;
     for (let i = 0; i <= APERTURE_SAMPLES; i += 1) {
       const t = i / APERTURE_SAMPLES;
-      const point = cubicPoint(frame.eye.outer, frame.eye.upperC1, frame.eye.upperC2, frame.eye.inner, t);
-      vertices[cursor++] = point.x;
-      vertices[cursor++] = point.y;
+      const mt = 1 - t;
+      const a = mt * mt * mt;
+      const b = 3 * mt * mt * t;
+      const c = 3 * mt * t * t;
+      const d = t * t * t;
+      vertices[cursor++] = frame.eye.outer.x * a + frame.eye.upperC1.x * b + frame.eye.upperC2.x * c + frame.eye.inner.x * d;
+      vertices[cursor++] = frame.eye.outer.y * a + frame.eye.upperC1.y * b + frame.eye.upperC2.y * c + frame.eye.inner.y * d;
     }
     for (let i = APERTURE_SAMPLES; i >= 0; i -= 1) {
       const t = i / APERTURE_SAMPLES;
-      const point = cubicPoint(frame.eye.outer, frame.eye.lowerC2, frame.eye.lowerC1, frame.eye.inner, t);
-      vertices[cursor++] = point.x;
-      vertices[cursor++] = point.y;
+      const mt = 1 - t;
+      const a = mt * mt * mt;
+      const b = 3 * mt * mt * t;
+      const c = 3 * mt * t * t;
+      const d = t * t * t;
+      vertices[cursor++] = frame.eye.outer.x * a + frame.eye.lowerC2.x * b + frame.eye.lowerC1.x * c + frame.eye.inner.x * d;
+      vertices[cursor++] = frame.eye.outer.y * a + frame.eye.lowerC2.y * b + frame.eye.lowerC1.y * c + frame.eye.inner.y * d;
     }
     vertices[cursor++] = frame.eye.outer.x;
     vertices[cursor++] = frame.eye.outer.y;
@@ -1142,7 +1144,7 @@ export class EyeParticleRenderer {
     gl.uniform2f(this.apertureUniforms.u_resolution, frame.width, frame.height);
     gl.bindVertexArray(this.apertureVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.apertureBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices.subarray(0, cursor));
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices, 0, cursor);
     gl.drawArrays(gl.TRIANGLE_FAN, 0, cursor / 2);
   }
 }
