@@ -15,7 +15,12 @@ import { destroyFbo, makeFbo } from '../gpu/fbo'
 import { particleVisualScaleForViewport, STRIDE, titleParticleScaleForViewport } from '../core/constants'
 import { PALETTE, pickHue } from '../pools/palette'
 import {
-  assignFromRandom, assignToOptimal, commitArrival
+  applyTitleTargetPlan,
+  assignFromRandom,
+  assignToOptimal,
+  buildTitleTargetPlan,
+  commitArrival,
+  type TitleTargetPlan,
 } from '../pools/titleField'
 import { applyParticleForces } from './forces'
 import { runInteractions } from './interactions'
@@ -94,6 +99,7 @@ export interface RenderLoopHandle {
   start(): void
   stop(): void
   isRunning(): boolean
+  prepareTransition(field: TargetField): boolean
 }
 
 export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
@@ -107,6 +113,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let bindCur = 0
   let lastCurrentField: TargetField | null = null
   let lastNextField: TargetField | null = null
+  let preparedFromField: TargetField | null = null
+  const preparedPlans = new Map<TargetField, TitleTargetPlan>()
   let introStarted = false
   let introStart = 0
   let introDone = !!debugFreeze
@@ -225,12 +233,24 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
       // (no field → title particles fall back to free drift via cf-null branch)
       lastCurrentField = stage.currentField
+      preparedFromField = stage.currentField
+      preparedPlans.clear()
     }
     // (b) nextField identity changed
     if (stage.nextField !== lastNextField) {
       if (stage.nextField !== null) {
-        assignToOptimal(particles, titleIdx, stage.nextField)
+        const prepared = preparedFromField === stage.currentField
+          ? preparedPlans.get(stage.nextField)
+          : undefined
+        const planStartedAt = performance.now()
+        if (prepared) applyTitleTargetPlan(particles, titleIdx, prepared)
+        else assignToOptimal(particles, titleIdx, stage.nextField)
+        if (collectVisualTelemetry && telemetryCanvas) {
+          telemetryCanvas.dataset.transportPlan = prepared ? 'prepared' : 'sync-fallback'
+          telemetryCanvas.dataset.transportApplyMs = (performance.now() - planStartedAt).toFixed(2)
+        }
       }
+      preparedPlans.clear()
       lastNextField = stage.nextField
     }
 
@@ -1388,6 +1408,22 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   }
 
   return {
+    prepareTransition(field) {
+      // A plan is valid only after the current field has been assigned and
+      // while no transition is mutating the From coordinates.
+      if (!stage.currentField || stage.nextField || lastCurrentField !== stage.currentField) return false
+      if (preparedFromField !== stage.currentField) {
+        preparedFromField = stage.currentField
+        preparedPlans.clear()
+      }
+      if (preparedPlans.has(field)) return true
+      const startedAt = performance.now()
+      preparedPlans.set(field, buildTitleTargetPlan(particles, titleIdx, field))
+      if (collectVisualTelemetry && telemetryCanvas) {
+        telemetryCanvas.dataset.transportPrepareMs = (performance.now() - startedAt).toFixed(2)
+      }
+      return true
+    },
     start() {
       if (running) return
       running = true

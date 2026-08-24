@@ -48,7 +48,13 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   if (!gl) {
     canvas.style.background =
       'radial-gradient(ellipse at 50% 35%, #0c0c22 0%, #060616 55%, #030210 100%)'
-    return { setStage() {}, setActive() {}, resetHistory() {}, dispose() {} }
+    return {
+      setStage() {},
+      prepareTransition() { return false },
+      setActive() {},
+      resetHistory() {},
+      dispose() {},
+    }
   }
 
   const progParticle = link(gl,
@@ -283,6 +289,9 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   loop.start()
 
   return {
+    prepareTransition(field) {
+      return loop.prepareTransition(field)
+    },
     setStage(s) {
       if (s.cx !== undefined) stage.cx = s.cx
       if (s.cy !== undefined) stage.cy = s.cy
