@@ -67,8 +67,8 @@ function layerOpacities(state: PageState) {
 
 const appliedLayerState = new WeakMap<HTMLElement, {
   opacity: string
-  pointerEvents: 'auto' | 'none'
-  ariaHidden: 'true' | 'false'
+  pointerEvents: string
+  ariaHidden: string
 }>()
 
 function applyLayerOpacity(element: HTMLElement | null, opacity: number) {
@@ -78,7 +78,7 @@ function applyLayerOpacity(element: HTMLElement | null, opacity: number) {
   const ariaHidden = opacity < 0.05 ? 'true' as const : 'false' as const
   let applied = appliedLayerState.get(element)
   if (!applied) {
-    applied = { opacity: '', pointerEvents: 'none', ariaHidden: 'true' }
+    applied = { opacity: '', pointerEvents: '', ariaHidden: '' }
     appliedLayerState.set(element, applied)
   }
   if (applied.opacity !== opacityText) {
