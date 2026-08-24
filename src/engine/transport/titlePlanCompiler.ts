@@ -24,9 +24,11 @@ type Pending = {
  * thread. Typed inputs and results are transferred rather than cloned.
  */
 export class TitlePlanCompiler {
-  private readonly worker: Worker | null
+  private worker: Worker | null
   private readonly pending = new Map<number, Pending>()
   private nextId = 1
+  private failed = false
+  private disposed = false
 
   constructor() {
     try {
@@ -42,8 +44,7 @@ export class TitlePlanCompiler {
       }
       this.worker.onerror = (event) => {
         const error = new Error(event.message || 'Title transport Worker failed')
-        for (const request of this.pending.values()) request.reject(error)
-        this.pending.clear()
+        this.disableWorker(error)
       }
     } catch {
       this.worker = null
@@ -51,7 +52,10 @@ export class TitlePlanCompiler {
   }
 
   get available() {
-    return this.worker !== null && resolveTitleTransportMode() === 'legacy'
+    return this.worker !== null
+      && !this.failed
+      && !this.disposed
+      && resolveTitleTransportMode() === 'legacy'
   }
 
   compile(
@@ -68,16 +72,36 @@ export class TitlePlanCompiler {
     const { sourceXY, targetXY } = captureLegacyTitlePlanInput(particles, titleIdx, field)
     return new Promise((resolve, reject) => {
       this.pending.set(id, { field, resolve, reject })
-      this.worker!.postMessage(
-        { id, sourceXY, targetXY },
-        [sourceXY.buffer, targetXY.buffer],
-      )
+      try {
+        this.worker!.postMessage(
+          { id, sourceXY, targetXY },
+          [sourceXY.buffer, targetXY.buffer],
+        )
+      } catch (reason) {
+        this.pending.delete(id)
+        const error = reason instanceof Error ? reason : new Error(String(reason))
+        this.disableWorker(error)
+        // postMessage failed synchronously, so no background result can
+        // arrive. Preserve site functionality with the proven sync planner.
+        try {
+          resolve(buildTitleTargetPlan(particles, titleIdx, field))
+        } catch (fallbackReason) {
+          reject(fallbackReason)
+        }
+      }
     })
   }
 
   dispose() {
+    if (this.disposed) return
+    this.disposed = true
+    this.disableWorker(new Error('Title transport compiler disposed'))
+  }
+
+  private disableWorker(error: Error) {
+    this.failed = true
     this.worker?.terminate()
-    const error = new Error('Title transport compiler disposed')
+    this.worker = null
     for (const request of this.pending.values()) request.reject(error)
     this.pending.clear()
   }
