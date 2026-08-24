@@ -44,7 +44,9 @@ export default function FinalEyeScene({
 }) {
   if (!prepare) return null
 
-  const layerOpacity = visible ? (opacity ?? 1) : 0
+  // With an imperative source the canvas owns its high-frequency opacity.
+  // React only controls the discrete mounted/hidden route state.
+  const layerOpacity = visible ? (progressSource ? 1 : (opacity ?? 1)) : 0
 
   return (
     <div

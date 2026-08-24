@@ -12,15 +12,9 @@ import { WIND_EYE_START } from './flow/finalSceneTiming'
 
 const RESEARCH_TITLE_Y_RATIO = 0.2
 const RESEARCH_TITLE_SCALE = 0.88
-const EYE_PREACTIVATE_PROGRESS = 0.006
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value))
-}
-
-function smootherStep(value: number): number {
-  const x = clamp01(value)
-  return x * x * x * (x * (x * 6 - 15) + 10)
 }
 
 /**
@@ -53,14 +47,10 @@ export default function App() {
   const eyeEntranceProgress = enteringEye
     ? clamp01((page.progress - WIND_EYE_START) / (1 - WIND_EYE_START))
     : undefined
-  const eyeEntranceOpacity = enteringEye
-    ? smootherStep((page.progress - WIND_EYE_START) / 0.055)
-    : undefined
-  const closingActive = page.currentId === 'about' || (
-    page.toId === 'about' && (
-      !enteringEye || page.progress >= Math.max(0, WIND_EYE_START - EYE_PREACTIVATE_PROGRESS)
-    )
-  )
+  // Mount/activate is a discrete route decision. Exact eye visibility and
+  // formation are pulled from pageController inside the renderer, avoiding a
+  // 60 Hz React opacity staircase on 240/360 Hz displays.
+  const closingActive = closingPresent
 
   useEffect(() => {
     if (debug) return
@@ -144,7 +134,6 @@ export default function App() {
         sessionId={page.eyeSessionId}
         exitProgress={closingExitProgress}
         entranceProgress={eyeEntranceProgress}
-        opacity={eyeEntranceOpacity}
         progressSource={pageController.getEyeFrameProgress}
       />
       <div className={`${styles.chrome} ${entered ? styles.chromeReady : styles.chromeIntro}`}>

@@ -373,13 +373,6 @@ export default function TransitionLab() {
       ? clamp01((progress - eyeStart) / (1 - eyeStart))
       : smootherStep((progress - eyeStart) / (1 - eyeStart))
     : undefined
-  const eyeOpacity = route === 'eye-entry'
-    ? windDissolve
-      // The eye clock still begins at the authored handoff, but the renderer
-      // no longer switches on as a complete layer in a single frame.
-      ? smootherStep((progress - eyeStart) / 0.055)
-      : smootherStep((progress - 0.08) / 0.20)
-    : 1
   const phase = entryRoute
     ? windDissolve ? windPhaseAt(progress) : entryPhaseAt(progress)
     : loopPhaseAt(progress)
@@ -400,13 +393,12 @@ export default function TransitionLab() {
           <FinalEyeScene
             prepare
             visible
-            active={route === 'loop' || progress >= Math.max(0, eyeStart - 0.006)}
+            active
             sessionId={historyResetToken}
             exitProgress={entryRoute ? 0 : loopEyeExitProgress(progress)}
             startSettled={!entryRoute}
             dissolveDesign={dissolveDesign}
             entranceProgress={eyeFormation}
-            opacity={eyeOpacity}
             progressSource={pageController.getEyeFrameProgress}
           />
           <div className={`${appStyles.chrome} ${appStyles.chromeReady}`}>
