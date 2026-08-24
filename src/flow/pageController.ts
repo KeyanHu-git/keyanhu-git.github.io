@@ -206,13 +206,15 @@ export const pageController = {
   },
 
   /**
-   * DEV-only deterministic reset point for transition measurements.
+   * DEV-only source-page reset point for transition measurements.
    *
    * A replay must briefly return to an idle source page so the particle
    * engine can commit its From field and compile the next transport plan in
    * its worker. Rewinding only the progress scalar leaves the previous
    * nextField identity installed, which makes later benchmark runs measure a
-   * different path from the first one.
+   * different route setup from the first one. This does not restore every
+   * particle's dynamic state; Transition Lab therefore reports timing-only
+   * repeated live runs, not deterministic visual equivalence.
    */
   setLabIdle(currentId: Extract<PageId, 'earth-observation' | 'about'>) {
     if (!import.meta.env.DEV) return

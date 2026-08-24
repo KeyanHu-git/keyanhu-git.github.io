@@ -41,6 +41,7 @@ export default function PerformanceBench({
                 ? `${report.runs} RUN MEDIAN`
                 : '03 → 04 / RAW RAF'}
           </strong>
+          <small>timing only · repeated live state</small>
         </div>
         <button type="button" onClick={running ? onCancel : onRun}>
           {running ? 'cancel' : 'measure 5×'}
@@ -116,7 +117,7 @@ export default function PerformanceBench({
         </>
       ) : (
         <p className={styles.benchEmpty}>
-          Five deterministic replays · phase-local p95 / p99 · missed refreshes · long tasks · React commits
+          Five repeated live replays · phase-local p95 / p99 · missed refreshes · long tasks · React commits
         </p>
       )}
     </section>

@@ -72,7 +72,7 @@ const ENTRY_NOTES: Record<EyeEntryDesign, string> = {
 }
 
 // Establish an idle source before the particle canvas mounts. The worker can
-// then prepare the exact 03 -> 04 transport before the first measured replay.
+// then prepare 03 -> 04 transport before the first timing-only live replay.
 pageController.setLabIdle('earth-observation')
 
 function clamp01(value: number) {
@@ -356,7 +356,7 @@ export default function TransitionLab() {
       if (measure) beginBenchRun(startedAt)
       const tick = (now: number) => {
         const next = Math.min(1, (now - startedAt) / duration)
-        // Scene RAFs registered before this deterministic driver have just
+        // Scene RAFs registered before this playback driver have just
         // rendered the previously submitted progress at the same timestamp.
         // Attribute their costs to that progress, then submit the next state.
         if (measure) sampleBenchFrame(now, renderedProgress, runRoute, runWindDissolve)
