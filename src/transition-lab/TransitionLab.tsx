@@ -11,7 +11,6 @@ import PageStage from '../components/PageStage'
 import TOC from '../components/TOC'
 import {
   LOOP_TRANSITION_MS,
-  loopEyeExitProgress,
   pageController,
 } from '../flow/pageController'
 import {
@@ -214,12 +213,15 @@ export default function TransitionLab() {
     if (!activeRun) return
     const intervalMs = now - activeRun.lastFrameAt
     activeRun.lastFrameAt = now
-    const eyeSubmit = runtimeFrameTelemetry.eye.rendered
+    const freshnessWindow = Math.max(12, intervalMs * 2)
+    const mainFresh = Math.abs(now - runtimeFrameTelemetry.main.sampledAt) <= freshnessWindow
+    const eyeFresh = Math.abs(now - runtimeFrameTelemetry.eye.sampledAt) <= freshnessWindow
+    const eyeSubmit = eyeFresh && runtimeFrameTelemetry.eye.rendered
       ? runtimeFrameTelemetry.eye.submitMs
       : 0
-    const motionEnergy = runtimeFrameTelemetry.main.motionEnergy
-    const alphaMass = runtimeFrameTelemetry.main.alphaMass
-    const meanParticleSize = runtimeFrameTelemetry.main.meanParticleSize
+    const motionEnergy = mainFresh ? runtimeFrameTelemetry.main.motionEnergy : Number.NaN
+    const alphaMass = mainFresh ? runtimeFrameTelemetry.main.alphaMass : Number.NaN
+    const meanParticleSize = mainFresh ? runtimeFrameTelemetry.main.meanParticleSize : Number.NaN
     const transportState = activeRun.mainCanvas?.dataset.transportPlan
     if (transportState === 'prepared' || transportState === 'sync-fallback') {
       activeRun.transportPlan = transportState
@@ -231,10 +233,10 @@ export default function TransitionLab() {
       elapsedMs: now - activeRun.startedAt,
       eyeSubmitMs: Number.isFinite(eyeSubmit) ? eyeSubmit : null,
       eyeRuntimeState: activeRun.eyeCanvas?.dataset.runtimeState ?? 'not-mounted',
-      mainFrameCpuMs: runtimeFrameTelemetry.main.frameCpuMs,
-      mainSimulationMs: runtimeFrameTelemetry.main.simulationMs,
-      mainSubmitMs: runtimeFrameTelemetry.main.submitMs,
-      simulationCohorts: runtimeFrameTelemetry.main.cohorts,
+      mainFrameCpuMs: mainFresh ? runtimeFrameTelemetry.main.frameCpuMs : null,
+      mainSimulationMs: mainFresh ? runtimeFrameTelemetry.main.simulationMs : null,
+      mainSubmitMs: mainFresh ? runtimeFrameTelemetry.main.submitMs : null,
+      simulationCohorts: mainFresh ? runtimeFrameTelemetry.main.cohorts : null,
       motionEnergy: Number.isFinite(motionEnergy) ? motionEnergy : null,
       alphaMass: Number.isFinite(alphaMass) ? alphaMass : null,
       meanParticleSize: Number.isFinite(meanParticleSize) ? meanParticleSize : null,
@@ -327,12 +329,17 @@ export default function TransitionLab() {
     rafRef.current = requestAnimationFrame(() => {
       const startedAt = performance.now()
       let lastUiProgressAt = Number.NEGATIVE_INFINITY
+      let renderedProgress = 0
       if (measure) beginBenchRun(startedAt)
       const tick = (now: number) => {
         const next = Math.min(1, (now - startedAt) / duration)
-        if (measure) sampleBenchFrame(now, next, runRoute, runWindDissolve)
+        // Scene RAFs registered before this deterministic driver have just
+        // rendered the previously submitted progress at the same timestamp.
+        // Attribute their costs to that progress, then submit the next state.
+        if (measure) sampleBenchFrame(now, renderedProgress, runRoute, runWindDissolve)
         if (runRoute === 'eye-entry') pageController.setLabEyeEntrance(next)
         else pageController.setLabTransition(next)
+        renderedProgress = next
         // Controls and DOM labels do not need to reconcile at display Hz;
         // the particle and eye renderers consume the exact controller frame.
         // During measurement the controls are hidden and renderers consume
@@ -437,6 +444,9 @@ export default function TransitionLab() {
     ? windDissolve ? windPhaseAt(progress) : entryPhaseAt(progress)
     : loopPhaseAt(progress)
   const note = entryRoute ? ENTRY_NOTES[entryDesign] : selectedDesign.note
+  const exactProgressSource = windDissolve || route === 'loop'
+    ? pageController.getEyeFrameProgress
+    : undefined
 
   return (
     <main className={`${styles.lab} ${benchRunning ? styles.benchmarking : ''}`}>
@@ -455,11 +465,11 @@ export default function TransitionLab() {
             visible
             active
             sessionId={historyResetToken}
-            exitProgress={entryRoute ? 0 : loopEyeExitProgress(progress)}
+            exitProgress={0}
             startSettled={!entryRoute}
             dissolveDesign={dissolveDesign}
-            entranceProgress={eyeFormation}
-            progressSource={pageController.getEyeFrameProgress}
+            entranceProgress={windDissolve ? undefined : eyeFormation}
+            progressSource={exactProgressSource}
           />
           <div className={`${appStyles.chrome} ${appStyles.chromeReady}`}>
             <PageStage />

@@ -285,7 +285,9 @@ export function summarizeRun({
   const oneHzFrames = annotatedFrames.filter((frame) => frame.intervalMs >= 850 && frame.intervalMs <= 1150).length
   const invalidReason = oneHzFrames >= 2 && longTasks.length === 0
     ? 'background tab throttling detected — keep this lab in the foreground'
-    : null
+    : transportPlan !== 'prepared'
+      ? `transport preparation was ${transportPlan ?? 'unknown'} — replay is not comparable`
+      : null
   const verdict = invalidReason
     ? 'invalid'
     : verdictFor(
