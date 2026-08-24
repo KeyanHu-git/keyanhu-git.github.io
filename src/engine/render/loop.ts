@@ -31,6 +31,7 @@ import {
   WIND_DISSOLVE_END,
   WIND_EYE_START,
 } from '../../flow/finalSceneTiming'
+import { getMeasuredRefreshBudget } from '../../performance/refreshRate'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -1283,7 +1284,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // and compositor submission. The controller can recover back toward
       // one cohort on lighter machines or lower-refresh displays.
       const deliveredFrameMs = timeScale * referenceFrameMs
-      const workBudgetMs = Math.max(1.45, Math.min(8.5, deliveredFrameMs * 0.62))
+      // The delivered interval can already contain missed display ticks. Use
+      // the early lightweight probe when it found a faster native cadence so
+      // the scheduler does not mistake 180 delivered fps for a 180 Hz panel
+      // and settle into a self-fulfilling half-rate equilibrium on 360 Hz.
+      const displayBudgetMs = getMeasuredRefreshBudget()
+      const targetFrameMs = displayBudgetMs
+        ? Math.min(deliveredFrameMs, displayBudgetMs)
+        : deliveredFrameMs
+      const workBudgetMs = Math.max(1.45, Math.min(8.5, targetFrameMs * 0.62))
       const desiredCohorts = Math.max(1, Math.min(4, Math.ceil(estimatedFullSimulationMs / workBudgetMs)))
       if (desiredCohorts !== simulationCohorts) {
         simulationCohorts = desiredCohorts
