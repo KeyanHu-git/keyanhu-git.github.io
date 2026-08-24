@@ -8,6 +8,12 @@ function frameGrade(frame: FrameSample, budgetMs: number) {
   return styles.frameGood
 }
 
+function continuityGrade(frame: FrameSample) {
+  if ((frame.continuityZ ?? 0) > 8) return styles.frameBad
+  if ((frame.continuityZ ?? 0) > 5) return styles.frameWarn
+  return styles.continuityQuiet
+}
+
 function percent(value: number) {
   return `${(value * 100).toFixed(value < 0.01 ? 1 : 0)}%`
 }
@@ -79,6 +85,24 @@ export default function PerformanceBench({
             <span>within budget</span><span>over 1.25×</span><span>over 2×</span>
           </div>
 
+          <div className={styles.continuityLabel}>
+            <span>particle continuity</span>
+            <span>{latest.continuitySpikeCount} robust spikes · max z {latest.maxContinuityZ.toFixed(1)}</span>
+          </div>
+          <div
+            className={`${styles.frameStrip} ${styles.continuityStrip}`}
+            role="img"
+            aria-label={`Particle continuity proxy. ${latest.continuitySpikeCount} robust motion or material spikes.`}
+          >
+            {latest.frames.map((frame, index) => (
+              <i
+                key={`continuity:${index}:${frame.phase}`}
+                className={continuityGrade(frame)}
+                aria-hidden="true"
+              />
+            ))}
+          </div>
+
           <div className={styles.phaseTableWrap}>
             <table className={styles.phaseTable}>
               <thead>
@@ -103,6 +127,7 @@ export default function PerformanceBench({
             <span>long tasks · {report!.longTaskCount}</span>
             <span>react p95 · {latest.reactCommitP95Ms.toFixed(2)} ms</span>
             <span>eye submit max · {latest.eyeSubmitMaxMs.toFixed(2)} ms</span>
+            <span>continuity peak · {phaseLabel(latest.worstContinuityPhase)}</span>
           </footer>
         </>
       ) : (
