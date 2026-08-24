@@ -105,10 +105,11 @@ export function applyParticleForces(p: Particle, ctx: ForcesContext): void {
   // The original material was tuned on a 180 Hz presentation path. Apply
   // the same discrete response in fractional/full reference steps so a
   // 360 Hz panel gets twice as many smaller updates instead of making the
-  // particles move twice as fast. Slow frames use at most three bounded
-  // substeps; this is stable without introducing a separate fixed-timestep
-  // scheduler or any visible interpolation layer.
-  let remaining = Math.max(0.25, Math.min(3, ctx.timeScale))
+  // particles move twice as fast. A four-cohort field on a temporarily
+  // half-rate 360 Hz path can legitimately accumulate about four reference
+  // steps. Preserve that wall-clock time with bounded unit substeps rather
+  // than truncating it and making the material slow down under load.
+  let remaining = Math.max(0.25, Math.min(6, ctx.timeScale))
   while (remaining > 0.0001) {
     const step = Math.min(1, remaining)
     const dampStep = Math.pow(damp, step)

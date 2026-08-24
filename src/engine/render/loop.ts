@@ -373,13 +373,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     runInteractions(particles, t)
 
     // ===== SIM + WRITE BUFFER =====
-    const activeCohorts = forceFullSimulation ? 1 : simulationCohorts
-    const activeCohort = forceFullSimulation ? 0 : simulationCohort
+    const completedFullPass = forceFullSimulation
+    const activeCohorts = completedFullPass ? 1 : simulationCohorts
+    const activeCohort = completedFullPass ? 0 : simulationCohort
     const simulationTimeScale = forceFullSimulation
       ? timeScale
       : Math.max(
           0.25,
-          Math.min(3, (frameNow - cohortLastUpdateAt[activeCohort]) / referenceFrameMs),
+          Math.min(6, (frameNow - cohortLastUpdateAt[activeCohort]) / referenceFrameMs),
         )
     cohortLastUpdateAt[activeCohort] = frameNow
     // Walk only the cohort that owns this presentation tick. The previous
@@ -1280,7 +1281,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     }
 
     forceFullSimulation = false
-    simulationCohort = (simulationCohort + 1) % simulationCohorts
+    if (completedFullPass) {
+      // Every cohort was advanced by the full pass. Reset all clocks and
+      // restart from cohort zero; otherwise the next non-zero cohort would
+      // consume a stale elapsed time and visibly jump after resize/rebuild.
+      cohortLastUpdateAt.fill(frameNow)
+      simulationCohort = 0
+    } else {
+      simulationCohort = (simulationCohort + 1) % simulationCohorts
+    }
 
     if (collectVisualTelemetry && telemetryCanvas) {
       let sampleIndex = 0

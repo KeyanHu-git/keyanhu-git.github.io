@@ -95,7 +95,9 @@ function commit(next: Partial<PageState>, forceUi = false) {
 
 function tick() {
   if (labMode) {
-    raf = requestAnimationFrame(tick)
+    // Transition Lab owns its deterministic playback clock. Keeping a second
+    // empty RAF alive at 240–360 Hz only perturbs the measurement.
+    raf = 0
     return
   }
   const s = state
@@ -236,6 +238,7 @@ export const pageController = {
       progress: 0,
       speedMultiplier: 1,
     }, true)
+    pageController.init()
   },
 
   goTo(id: PageId, opts: { speed?: number } = {}): boolean {
