@@ -25,6 +25,10 @@ export type FrameSample = {
   elapsedMs: number
   eyeSubmitMs: number | null
   eyeRuntimeState: string
+  motionEnergy: number | null
+  alphaMass: number | null
+  meanParticleSize: number | null
+  continuityZ?: number
 }
 
 export type LongTaskSample = {
@@ -67,6 +71,9 @@ export type RunReport = {
   maxLongTaskMs: number
   reactCommitP95Ms: number
   eyeSubmitMaxMs: number
+  continuitySpikeCount: number
+  maxContinuityZ: number
+  worstContinuityPhase: BenchPhase
   phases: PhaseSummary[]
   worstPhase: BenchPhase
   verdict: 'pass' | 'review' | 'fail' | 'invalid'
@@ -114,6 +121,45 @@ function percentile(values: number[], quantile: number) {
 
 function median(values: number[]) {
   return percentile(values, 0.5)
+}
+
+function annotateContinuity(frames: FrameSample[]) {
+  const annotated = frames.map((frame) => ({ ...frame, continuityZ: 0 }))
+  const steps: Array<{ index: number, phase: BenchPhase, value: number }> = []
+  for (let index = 1; index < annotated.length; index += 1) {
+    const current = annotated[index]
+    const previous = annotated[index - 1]
+    if (
+      current.motionEnergy === null || previous.motionEnergy === null
+      || current.alphaMass === null || previous.alphaMass === null
+      || current.meanParticleSize === null || previous.meanParticleSize === null
+    ) continue
+    // Log motion prevents a high-energy wind phase from dominating the scale;
+    // alpha and size terms expose abrupt material gain/loss independently.
+    const motionStep = Math.abs(Math.log1p(current.motionEnergy) - Math.log1p(previous.motionEnergy))
+    const alphaStep = Math.abs(current.alphaMass - previous.alphaMass) * 3.2
+    const sizeStep = Math.abs(current.meanParticleSize - previous.meanParticleSize) * 0.18
+    steps.push({ index, phase: current.phase, value: motionStep + alphaStep + sizeStep })
+  }
+  if (!steps.length) {
+    return { frames: annotated, spikeCount: 0, maxZ: 0, worstPhase: annotated[0]?.phase ?? 'hold' as BenchPhase }
+  }
+  const center = median(steps.map((step) => step.value))
+  const mad = median(steps.map((step) => Math.abs(step.value - center)))
+  const scale = Math.max(1e-5, mad * 1.4826)
+  let maxZ = 0
+  let worstPhase = steps[0].phase
+  let spikeCount = 0
+  steps.forEach((step) => {
+    const z = Math.max(0, (step.value - center) / scale)
+    annotated[step.index].continuityZ = z
+    if (z > 6) spikeCount += 1
+    if (z > maxZ) {
+      maxZ = z
+      worstPhase = step.phase
+    }
+  })
+  return { frames: annotated, spikeCount, maxZ, worstPhase }
 }
 
 /**
@@ -221,23 +267,25 @@ export function summarizeRun({
   longTasks: LongTaskSample[]
   reactCommits: ReactCommitSample[]
 }): RunReport {
+  const continuity = annotateContinuity(frames)
+  const annotatedFrames = continuity.frames
   const refreshBudgetMs = inferRefreshBudget(baselineIntervals.length
     ? baselineIntervals
-    : frames.map((frame) => frame.intervalMs))
-  const total = summarizeFrames(frames, refreshBudgetMs)
-  const phaseIds = [...new Set(frames.map((frame) => frame.phase))]
+    : annotatedFrames.map((frame) => frame.intervalMs))
+  const total = summarizeFrames(annotatedFrames, refreshBudgetMs)
+  const phaseIds = [...new Set(annotatedFrames.map((frame) => frame.phase))]
   const phases = phaseIds.map((id): PhaseSummary => {
-    const phase = summarizeFrames(frames.filter((frame) => frame.phase === id), refreshBudgetMs)
+    const phase = summarizeFrames(annotatedFrames.filter((frame) => frame.phase === id), refreshBudgetMs)
     return { id, label: PHASE_LABELS[id], ...phase }
   })
   const worstPhase = [...phases].sort((a, b) => b.p95Ms - a.p95Ms)[0]?.id ?? 'hold'
-  const durationMs = frames.reduce((totalMs, frame) => totalMs + frame.intervalMs, 0)
+  const durationMs = annotatedFrames.reduce((totalMs, frame) => totalMs + frame.intervalMs, 0)
   const missedRatio = total.missedRefreshes / Math.max(1, total.frameCount + total.missedRefreshes)
   const maxLongTaskMs = Math.max(0, ...longTasks.map((task) => task.durationMs))
   // Chromium reduces background requestAnimationFrame to almost exactly 1 Hz.
   // That is not an animation result and must never be reported as a site
   // failure. A real main-thread freeze would also produce a matching Long Task.
-  const oneHzFrames = frames.filter((frame) => frame.intervalMs >= 850 && frame.intervalMs <= 1150).length
+  const oneHzFrames = annotatedFrames.filter((frame) => frame.intervalMs >= 850 && frame.intervalMs <= 1150).length
   const invalidReason = oneHzFrames >= 2 && longTasks.length === 0
     ? 'background tab throttling detected — keep this lab in the foreground'
     : null
@@ -269,12 +317,15 @@ export function summarizeRun({
     longTaskTotalMs: longTasks.reduce((sum, task) => sum + task.durationMs, 0),
     maxLongTaskMs,
     reactCommitP95Ms: percentile(reactCommits.map((commit) => commit.durationMs), 0.95),
-    eyeSubmitMaxMs: Math.max(0, ...frames.map((frame) => frame.eyeSubmitMs ?? 0)),
+    eyeSubmitMaxMs: Math.max(0, ...annotatedFrames.map((frame) => frame.eyeSubmitMs ?? 0)),
+    continuitySpikeCount: continuity.spikeCount,
+    maxContinuityZ: continuity.maxZ,
+    worstContinuityPhase: continuity.worstPhase,
     phases,
     worstPhase,
     verdict,
     invalidReason,
-    frames,
+    frames: annotatedFrames,
   }
 }
 

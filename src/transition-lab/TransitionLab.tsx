@@ -52,6 +52,7 @@ type ActiveBenchRun = {
   reactCommits: ReactCommitSample[]
   observer: PerformanceObserver | null
   eyeCanvas: HTMLCanvasElement | null
+  mainCanvas: HTMLCanvasElement | null
 }
 
 type BenchQueue = {
@@ -168,6 +169,7 @@ export default function TransitionLab() {
       reactCommits: [],
       observer: null,
       eyeCanvas: document.querySelector<HTMLCanvasElement>('canvas[aria-label*="breathing particle eye"]'),
+      mainCanvas: document.querySelector<HTMLCanvasElement>('canvas[data-particle-field="main"]'),
     }
     if ('PerformanceObserver' in window) {
       try {
@@ -193,6 +195,9 @@ export default function TransitionLab() {
     const intervalMs = now - activeRun.lastFrameAt
     activeRun.lastFrameAt = now
     const eyeSubmit = Number(activeRun.eyeCanvas?.dataset.submitMs)
+    const motionEnergy = Number(activeRun.mainCanvas?.dataset.motionEnergy)
+    const alphaMass = Number(activeRun.mainCanvas?.dataset.alphaMass)
+    const meanParticleSize = Number(activeRun.mainCanvas?.dataset.meanParticleSize)
     activeRun.frames.push({
       intervalMs,
       progress: nextProgress,
@@ -200,6 +205,9 @@ export default function TransitionLab() {
       elapsedMs: now - activeRun.startedAt,
       eyeSubmitMs: Number.isFinite(eyeSubmit) ? eyeSubmit : null,
       eyeRuntimeState: activeRun.eyeCanvas?.dataset.runtimeState ?? 'not-mounted',
+      motionEnergy: Number.isFinite(motionEnergy) ? motionEnergy : null,
+      alphaMass: Number.isFinite(alphaMass) ? alphaMass : null,
+      meanParticleSize: Number.isFinite(meanParticleSize) ? meanParticleSize : null,
     })
   }
 
