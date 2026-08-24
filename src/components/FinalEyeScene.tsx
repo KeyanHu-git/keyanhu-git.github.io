@@ -22,6 +22,7 @@ export default function FinalEyeScene({
   dissolveDesign = DEFAULT_DISSOLVE_DESIGN,
   entranceProgress,
   opacity,
+  progressSource,
 }: {
   /** Keep the scene resource alive once it has been prepared. */
   prepare?: boolean
@@ -38,6 +39,8 @@ export default function FinalEyeScene({
   entranceProgress?: number
   /** DEV studio hook: keep the latent eye field hidden before handoff. */
   opacity?: number
+  /** Imperative high-frequency transport source; avoids React at 360 Hz. */
+  progressSource?: () => { entranceProgress?: number; exitProgress: number }
 }) {
   if (!prepare) return null
 
@@ -58,6 +61,7 @@ export default function FinalEyeScene({
           startSettled={startSettled}
           dissolveDesign={dissolveDesign}
           entranceProgress={entranceProgress}
+          progressSource={progressSource}
         />
       </Suspense>
     </div>

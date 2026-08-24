@@ -145,6 +145,7 @@ export default function App() {
         exitProgress={closingExitProgress}
         entranceProgress={eyeEntranceProgress}
         opacity={eyeEntranceOpacity}
+        progressSource={pageController.getEyeFrameProgress}
       />
       <div className={`${styles.chrome} ${entered ? styles.chromeReady : styles.chromeIntro}`}>
         <PageStage />

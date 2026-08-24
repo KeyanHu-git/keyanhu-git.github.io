@@ -349,6 +349,7 @@ type ClosingEyeProps = {
   startSettled?: boolean;
   dissolveDesign?: DissolveDesign;
   entranceProgress?: number;
+  progressSource?: () => { entranceProgress?: number; exitProgress: number };
 };
 
 export default function ClosingEye({
@@ -358,6 +359,7 @@ export default function ClosingEye({
   startSettled = false,
   dissolveDesign = DEFAULT_DISSOLVE_DESIGN,
   entranceProgress,
+  progressSource,
 }: ClosingEyeProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererLabelRef = useRef<HTMLSpanElement>(null);
@@ -372,6 +374,7 @@ export default function ClosingEye({
   const lastEntranceProgressRef = useRef(0);
   const exitProgressRef = useRef(exitProgress);
   const externalEntranceProgressRef = useRef(entranceProgress);
+  const progressSourceRef = useRef(progressSource);
   const dissolveDesignRef = useRef(dissolveDesign);
   const startSettledRef = useRef(startSettled);
   const activeRef = useRef(active);
@@ -412,6 +415,7 @@ export default function ClosingEye({
   activeRef.current = active;
   exitProgressRef.current = clamp01(exitProgress);
   externalEntranceProgressRef.current = entranceProgress;
+  progressSourceRef.current = progressSource;
   dissolveDesignRef.current = dissolveDesign;
   startSettledRef.current = startSettled;
 
@@ -1043,16 +1047,20 @@ export default function ClosingEye({
       const eyeH = eyeW * 0.54;
       const irisR = Math.min(eyeW * 0.205, eyeH * 0.43);
       const autoEntranceProgress = clamp01((time - introStartedAt) / Math.max(1000, config.entranceDuration * 1000));
+      const sourcedProgress = progressSourceRef.current?.();
+      const sourcedEntrance = sourcedProgress?.entranceProgress;
       const formationProgress = startSettledRef.current
         ? 1
         : reducedMotion
         ? 1
+        : sourcedEntrance !== undefined
+          ? clamp01(sourcedEntrance)
         : externalEntranceProgressRef.current !== undefined
           ? clamp01(externalEntranceProgressRef.current)
         : entranceModeRef.current === "scrub"
           ? entranceScrubRef.current
           : autoEntranceProgress;
-      const rawExitProgress = exitProgressRef.current;
+      const rawExitProgress = sourcedProgress?.exitProgress ?? exitProgressRef.current;
       const exitAmount = reducedMotion
         ? (rawExitProgress > 0 ? 1 : 0)
         : smootherStep(rawExitProgress);
@@ -1396,6 +1404,8 @@ export default function ClosingEye({
       const warmTime = performance.now();
       const previousEntrance = externalEntranceProgressRef.current;
       const previousExit = exitProgressRef.current;
+      const previousProgressSource = progressSourceRef.current;
+      progressSourceRef.current = undefined;
       externalEntranceProgressRef.current = 1;
       exitProgressRef.current = 0;
       livingCycleStartedAt = warmTime - configRef.current.breathDuration * 1000;
@@ -1403,6 +1413,7 @@ export default function ClosingEye({
       canvas.dataset.warmPipelines = "particle,aperture,radial,earth";
       externalEntranceProgressRef.current = previousEntrance;
       exitProgressRef.current = previousExit;
+      progressSourceRef.current = previousProgressSource;
       // Replace the representative frame in the same task, before the
       // transparent host can ever be composited.
       lastStudioUpdateAt = 0;

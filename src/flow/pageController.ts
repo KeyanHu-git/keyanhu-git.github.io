@@ -17,8 +17,8 @@
  */
 
 import { PAGES, nextPageId, type PageId } from '../content/pages'
-import { tinyStore } from './tinyStore'
-import { WIND_ENTRY_TOTAL_MS } from './finalSceneTiming'
+import { tinyStore, type Listener } from './tinyStore'
+import { WIND_ENTRY_TOTAL_MS, WIND_EYE_START } from './finalSceneTiming'
 
 type Phase = 'idle' | 'transitioning'
 
@@ -55,14 +55,19 @@ function smoothstep01(value: number): number {
   return x * x * (3 - 2 * x)
 }
 
-const store = tinyStore<PageState>({
+const initialState: PageState = {
   currentId: PAGES[0].id,
   toId: null,
   phase: 'idle',
   progress: 0,
   speedMultiplier: 1,
   eyeSessionId: 0,
-})
+}
+const store = tinyStore<PageState>(initialState)
+let state = initialState
+const frameListeners = new Set<Listener<PageState>>()
+const UI_PUBLISH_MS = 1000 / 60
+let lastUiPublishAt = Number.NEGATIVE_INFINITY
 
 let raf = 0
 let phaseT0 = 0
@@ -73,8 +78,14 @@ let queuedId: PageId | null = null
 let queuedSpeed = 1
 let labMode = false
 
-function commit(next: Partial<PageState>) {
-  store.setState({ ...store.getState(), ...next })
+function commit(next: Partial<PageState>, forceUi = false) {
+  state = { ...state, ...next }
+  for (const listener of frameListeners) listener(state)
+  const now = performance.now()
+  if (forceUi || now - lastUiPublishAt >= UI_PUBLISH_MS) {
+    store.setState(state)
+    lastUiPublishAt = now
+  }
 }
 
 function tick() {
@@ -82,7 +93,7 @@ function tick() {
     raf = requestAnimationFrame(tick)
     return
   }
-  const s = store.getState()
+  const s = state
   if (s.phase === 'transitioning') {
     const isLoopTransition = s.currentId === 'about' && s.toId === 'home'
     const isEyeEntryTransition =
@@ -107,7 +118,7 @@ function tick() {
         phase: 'idle',
         progress: 0,
         speedMultiplier: 1
-      })
+      }, true)
       // drain a queued nav (the last one requested mid-flight)
       const next = queuedId
       const speed = queuedSpeed
@@ -131,8 +142,31 @@ export const pageController = {
     if (raf) { cancelAnimationFrame(raf); raf = 0 }
   },
   store,
-  getState: store.getState,
-  subscribe: store.subscribe,
+  // Renderers receive every authored frame without forcing the React tree to
+  // reconcile at 240/360 Hz. DOM chrome reads the public store at 60 Hz.
+  getState: () => state,
+  subscribe(listener: Listener<PageState>) {
+    frameListeners.add(listener)
+    listener(state)
+    return () => { frameListeners.delete(listener) }
+  },
+
+  getEyeFrameProgress() {
+    const s = state
+    if (s.currentId === 'earth-observation' && s.toId === 'about') {
+      return {
+        entranceProgress: Math.max(0, Math.min(1, (s.progress - WIND_EYE_START) / (1 - WIND_EYE_START))),
+        exitProgress: 0,
+      }
+    }
+    if (s.currentId === 'about') {
+      return {
+        entranceProgress: 1,
+        exitProgress: s.toId ? loopEyeExitProgress(s.progress) : 0,
+      }
+    }
+    return { entranceProgress: undefined, exitProgress: 0 }
+  },
 
   /** DEV-only manual transport used by the 04 -> 01 transition studio. */
   setLabTransition(progress: number) {
@@ -159,7 +193,7 @@ export const pageController = {
       phase: 'transitioning',
       progress: Math.max(0, Math.min(1, progress)),
       speedMultiplier: 1,
-    })
+    }, progress === 0 || progress === 1)
   },
 
   releaseLab() {
@@ -172,11 +206,11 @@ export const pageController = {
       phase: 'idle',
       progress: 0,
       speedMultiplier: 1,
-    })
+    }, true)
   },
 
   goTo(id: PageId, opts: { speed?: number } = {}): boolean {
-    const s = store.getState()
+    const s = state
     if (id === s.currentId && s.phase === 'idle') return false
     if (s.phase !== 'idle') {
       // Repeated clicks on the active/pending chapter are idempotent. More
@@ -198,16 +232,16 @@ export const pageController = {
       progress: 0,
       eyeSessionId: id === 'about' ? s.eyeSessionId + 1 : s.eyeSessionId,
       speedMultiplier: Math.max(0.7, Math.min(2.6, opts.speed ?? 1))
-    })
+    }, true)
     return true
   },
 
   next(opts?: { speed?: number }): boolean {
-    if (store.getState().phase !== 'idle') return false
-    return pageController.goTo(nextPageId(store.getState().currentId, 1), opts)
+    if (state.phase !== 'idle') return false
+    return pageController.goTo(nextPageId(state.currentId, 1), opts)
   },
   prev(opts?: { speed?: number }): boolean {
-    if (store.getState().phase !== 'idle') return false
-    return pageController.goTo(nextPageId(store.getState().currentId, -1), opts)
+    if (state.phase !== 'idle') return false
+    return pageController.goTo(nextPageId(state.currentId, -1), opts)
   }
 }

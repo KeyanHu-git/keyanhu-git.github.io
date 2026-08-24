@@ -270,11 +270,19 @@ export default function TransitionLab() {
     // Reset both feedback textures before advancing the particle clock.
     rafRef.current = requestAnimationFrame(() => {
       const startedAt = performance.now()
+      let lastUiProgressAt = Number.NEGATIVE_INFINITY
       if (measure) beginBenchRun(startedAt)
       const tick = (now: number) => {
         const next = Math.min(1, (now - startedAt) / duration)
         if (measure) sampleBenchFrame(now, next, runRoute, runWindDissolve)
-        setProgress(next)
+        if (runRoute === 'eye-entry') pageController.setLabEyeEntrance(next)
+        else pageController.setLabTransition(next)
+        // Controls and DOM labels do not need to reconcile at display Hz;
+        // the particle and eye renderers consume the exact controller frame.
+        if (next >= 1 || now - lastUiProgressAt >= 1000 / 60) {
+          setProgress(next)
+          lastUiProgressAt = now
+        }
         if (next < 1) rafRef.current = requestAnimationFrame(tick)
         else {
           rafRef.current = 0
@@ -393,6 +401,7 @@ export default function TransitionLab() {
             dissolveDesign={dissolveDesign}
             entranceProgress={eyeFormation}
             opacity={eyeOpacity}
+            progressSource={pageController.getEyeFrameProgress}
           />
           <div className={`${appStyles.chrome} ${appStyles.chromeReady}`}>
             <PageStage />
