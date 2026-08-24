@@ -37,6 +37,7 @@ import {
   WIND_EYE_START,
 } from '../../flow/finalSceneTiming'
 import { getMeasuredRefreshBudget } from '../../performance/refreshRate'
+import { runtimeFrameTelemetry } from '../../performance/runtimeTelemetry'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -1427,8 +1428,16 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     viewport.fboA = viewport.fboB
     viewport.fboB = tmp
 
+    const cpuFrameFinishedAt = performance.now()
+    if (collectVisualTelemetry) {
+      runtimeFrameTelemetry.main.sampledAt = frameNow
+      runtimeFrameTelemetry.main.simulationMs = simulationFinishedAt - cpuFrameStartedAt
+      runtimeFrameTelemetry.main.submitMs = cpuFrameFinishedAt - simulationFinishedAt
+      runtimeFrameTelemetry.main.frameCpuMs = cpuFrameFinishedAt - cpuFrameStartedAt
+      runtimeFrameTelemetry.main.cohorts = simulationCohorts
+    }
+
     if (collectVisualTelemetry && telemetryCanvas && frameNow - timingReportedAt >= 220) {
-      const cpuFrameFinishedAt = performance.now()
       telemetryCanvas.dataset.simulationMs = (simulationFinishedAt - cpuFrameStartedAt).toFixed(2)
       telemetryCanvas.dataset.gpuSubmitMs = (cpuFrameFinishedAt - simulationFinishedAt).toFixed(2)
       telemetryCanvas.dataset.frameCpuMs = (cpuFrameFinishedAt - cpuFrameStartedAt).toFixed(2)

@@ -4,6 +4,7 @@ import { EARTH_COAST_COORDINATES, EARTH_GEOGRAPHY_MAX_DETAIL, EARTH_LAND_COORDIN
 import { FINAL_EYE_ENTRANCE_SECONDS } from "../flow/finalSceneTiming";
 import { DEFAULT_DISSOLVE_DESIGN, type DissolveDesign } from "../flow/dissolveDesign";
 import { particleVisualScaleForViewport } from "../engine/core/constants";
+import { runtimeFrameTelemetry } from "../performance/runtimeTelemetry";
 import "./ClosingEye.css";
 
 type Dot = {
@@ -447,6 +448,8 @@ export default function ClosingEye({
   useEffect(() => {
     const canvas = canvasRef.current!;
     if (!canvas) return;
+    const collectFrameTelemetry = import.meta.env.DEV
+      && window.location.pathname.endsWith("/transition-lab");
     let renderer: ReturnType<typeof EyeParticleRenderer.create> = null;
 
     let width = 0;
@@ -1273,6 +1276,11 @@ export default function ClosingEye({
         const submitStartedAt = performance.now();
         const rendered = draw(now, deltaMs);
         const submitDuration = performance.now() - submitStartedAt;
+        if (collectFrameTelemetry) {
+          runtimeFrameTelemetry.eye.sampledAt = now;
+          runtimeFrameTelemetry.eye.submitMs = submitDuration;
+          runtimeFrameTelemetry.eye.rendered = rendered;
+        }
         if (rendered) {
           submitTimeTotal += submitDuration;
           fpsFrameCount += 1;
