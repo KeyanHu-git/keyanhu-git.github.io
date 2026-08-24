@@ -119,6 +119,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     && !!telemetryCanvas
   let telemetryPrimed = false
   let telemetryLastAt = t0
+  let timingReportedAt = t0
   let lastFrameAt = t0
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const referenceFrameMs = 1000 / 180
@@ -180,6 +181,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
 
   const render = () => {
     if (!running) return
+    const cpuFrameStartedAt = collectVisualTelemetry ? performance.now() : 0
     const rafNow = performance.now()
     // Apply any window resize that landed since the last frame, in lockstep
     // with this frame's draw. Must run before any FBO is bound below.
@@ -1233,6 +1235,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       telemetryPrimed = true
       telemetryLastAt = rafNow
     }
+    const simulationFinishedAt = collectVisualTelemetry ? performance.now() : 0
 
     // ===== DRAW INTO FBO_A =====
     gl.bindFramebuffer(gl.FRAMEBUFFER, viewport.fboA.fbo)
@@ -1307,6 +1310,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const tmp = viewport.fboA
     viewport.fboA = viewport.fboB
     viewport.fboB = tmp
+
+    if (collectVisualTelemetry && telemetryCanvas && frameNow - timingReportedAt >= 220) {
+      const cpuFrameFinishedAt = performance.now()
+      telemetryCanvas.dataset.simulationMs = (simulationFinishedAt - cpuFrameStartedAt).toFixed(2)
+      telemetryCanvas.dataset.gpuSubmitMs = (cpuFrameFinishedAt - simulationFinishedAt).toFixed(2)
+      telemetryCanvas.dataset.frameCpuMs = (cpuFrameFinishedAt - cpuFrameStartedAt).toFixed(2)
+      timingReportedAt = frameNow
+    }
 
     raf = requestAnimationFrame(render)
   }
