@@ -15,8 +15,13 @@ import { destroyFbo, makeFbo } from '../gpu/fbo'
 import { particleVisualScaleForViewport, STRIDE, titleParticleScaleForViewport } from '../core/constants'
 import { PALETTE, pickHue } from '../pools/palette'
 import {
-  assignFromRandom, assignToOptimal, commitArrival
+  applyTitleTargetPlan,
+  assignFromRandom,
+  assignToOptimal,
+  commitArrival,
+  type TitleTargetPlan,
 } from '../pools/titleField'
+import { TitlePlanCompiler } from '../transport/titlePlanCompiler'
 import { applyParticleForces } from './forces'
 import { runInteractions } from './interactions'
 import { flapState, updateFlapPhase } from '../motion/flap'
@@ -31,6 +36,8 @@ import {
   WIND_DISSOLVE_END,
   WIND_EYE_START,
 } from '../../flow/finalSceneTiming'
+import { getMeasuredRefreshBudget } from '../../performance/refreshRate'
+import { runtimeFrameTelemetry } from '../../performance/runtimeTelemetry'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -85,16 +92,20 @@ export interface RenderLoopDeps {
    * once per painted frame and are presented in the same frame.
    */
   syncViewport?: () => void
+  /** DEV-only, low-rate aggregate telemetry sink for Transition Lab. */
+  telemetryCanvas?: HTMLCanvasElement
 }
 
 export interface RenderLoopHandle {
   start(): void
   stop(): void
+  dispose(): void
   isRunning(): boolean
+  prepareTransition(field: TargetField): boolean
 }
 
 export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
-  const { glState, particles, titleIdx, stage, trajectory, debugFreeze, mouse, viewport, syncViewport } = deps
+  const { glState, particles, titleIdx, stage, trajectory, debugFreeze, mouse, viewport, syncViewport, telemetryCanvas } = deps
   const { gl } = glState
 
   let raf = 0
@@ -104,6 +115,11 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let bindCur = 0
   let lastCurrentField: TargetField | null = null
   let lastNextField: TargetField | null = null
+  let preparedFromField: TargetField | null = null
+  const preparedPlans = new Map<TargetField, TitleTargetPlan>()
+  const pendingPlans = new Set<TargetField>()
+  const titlePlanCompiler = new TitlePlanCompiler()
+  let planGeneration = 0
   let introStarted = false
   let introStart = 0
   let introDone = !!debugFreeze
@@ -112,13 +128,47 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let butterflyDissolveStartedAt = -1
   let butterflyExitFrom = 0
   let wasExitingEye = false
+  const collectVisualTelemetry = import.meta.env.DEV
+    && window.location.pathname.endsWith('/transition-lab')
+    && !!telemetryCanvas
+  let telemetryPrimed = false
+  let telemetryLastAt = t0
+  let timingReportedAt = t0
+  let lastFrameAt = t0
+  let simulationCohorts = 1
+  let simulationCohort = 0
+  const cohortLastUpdateAt = new Float64Array([t0, t0, t0, t0])
+  let estimatedFullSimulationMs = 0
+  let lastCohortAdjustmentAt = t0
+  let lastCohortChangeAt = t0
+  let forceFullSimulation = true
+  const telemetryStride = 127
+  const telemetrySampleCount = Math.ceil(particles.length / telemetryStride)
+  const telemetryPrevious = new Float32Array(telemetrySampleCount * 4)
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const flow = (x: number, y: number, t: number): [number, number] => {
-    const a = 0.0035
-    return [
-      Math.sin(y * a + t * 0.4) - Math.cos(x * 0.0026 + t * 0.3) * 0.6,
-      -Math.cos(x * a + t * 0.35) + Math.sin(y * 0.0026 + t * 0.32) * 0.6
-    ]
+  const referenceFrameMs = 1000 / 180
+  // Reused for every particle. The previous object literal and [fx, fy]
+  // tuple allocated more than twenty thousand short-lived objects per frame.
+  const forceContext = {
+    atx: 0,
+    aty: 0,
+    hasAbsTarget: false,
+    fx: 0,
+    fy: 0,
+    bindCur: 0,
+    inFlight: false,
+    flightEase: 0,
+    observerWake: 0,
+    observerSide: 0,
+    observerUX: 0,
+    observerUY: 0,
+    observerNX: 0,
+    observerNY: 0,
+    W: viewport.W,
+    H: viewport.H,
+    windX: 0,
+    windY: 0,
+    timeScale: 1,
   }
 
   /** easeInOutCubic — symmetric ease for the flow-matching lerp. */
@@ -155,15 +205,28 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
 
   const render = () => {
     if (!running) return
+    const cpuFrameStartedAt = performance.now()
     const rafNow = performance.now()
     // Apply any window resize that landed since the last frame, in lockstep
     // with this frame's draw. Must run before any FBO is bound below.
+    const previousViewportW = viewport.W
+    const previousViewportH = viewport.H
     syncViewport?.()
+    if (viewport.W !== previousViewportW || viewport.H !== previousViewportH) {
+      forceFullSimulation = true
+    }
     const frameNow = rafNow
+    const timeScale = Math.max(0.25, Math.min(3, (frameNow - lastFrameAt) / referenceFrameMs))
+    lastFrameAt = frameNow
     const t = (frameNow - t0) / 1000
     const compactViewport = Math.min(viewport.W, viewport.H) < 600
     const particleVisualScale = particleVisualScaleForViewport(viewport.W, viewport.H)
     const titleParticleScale = titleParticleScaleForViewport(viewport.W, viewport.H)
+    const telemetryDeltaMs = Math.max(1, rafNow - telemetryLastAt)
+    let telemetryMotion = 0
+    let telemetryAlpha = 0
+    let telemetrySize = 0
+    let telemetryCount = 0
 
     // (a) currentField identity changed
     if (stage.currentField !== lastCurrentField) {
@@ -177,18 +240,35 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
       // (no field → title particles fall back to free drift via cf-null branch)
       lastCurrentField = stage.currentField
+      preparedFromField = stage.currentField
+      preparedPlans.clear()
+      pendingPlans.clear()
+      planGeneration += 1
     }
     // (b) nextField identity changed
     if (stage.nextField !== lastNextField) {
       if (stage.nextField !== null) {
-        assignToOptimal(particles, titleIdx, stage.nextField)
+        const prepared = preparedFromField === stage.currentField
+          ? preparedPlans.get(stage.nextField)
+          : undefined
+        const planStartedAt = performance.now()
+        if (prepared) applyTitleTargetPlan(particles, titleIdx, prepared)
+        else assignToOptimal(particles, titleIdx, stage.nextField)
+        if (collectVisualTelemetry && telemetryCanvas) {
+          telemetryCanvas.dataset.transportPlan = prepared ? 'prepared' : 'sync-fallback'
+          telemetryCanvas.dataset.transportApplyMs = (performance.now() - planStartedAt).toFixed(2)
+        }
       }
+      preparedPlans.clear()
+      pendingPlans.clear()
+      planGeneration += 1
       lastNextField = stage.nextField
     }
 
     // bind decay (gentle smoothing only — nothing crashes any more)
     const bindSmooth = stage.bind < bindCur ? 0.14 : 0.07
-    bindCur += (stage.bind - bindCur) * bindSmooth
+    const scaledBindSmooth = 1 - Math.pow(1 - bindSmooth, timeScale)
+    bindCur += (stage.bind - bindCur) * scaledBindSmooth
 
     const cf = stage.currentField
     const nf = stage.nextField
@@ -293,10 +373,64 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     runInteractions(particles, t)
 
     // ===== SIM + WRITE BUFFER =====
-    let o = 0
-    for (let i = 0; i < particles.length; i++) {
+    const completedFullPass = forceFullSimulation
+    const activeCohorts = completedFullPass ? 1 : simulationCohorts
+    const activeCohort = completedFullPass ? 0 : simulationCohort
+    const simulationTimeScale = forceFullSimulation
+      ? timeScale
+      : Math.max(
+          0.25,
+          Math.min(6, (frameNow - cohortLastUpdateAt[activeCohort]) / referenceFrameMs),
+        )
+    cohortLastUpdateAt[activeCohort] = frameNow
+    // Walk only the cohort that owns this presentation tick. The previous
+    // implementation still visited all 35,424 objects and used modulo to
+    // reject 1/2–3/4 of them; at 240–360 Hz that branch-only scan could cost
+    // more than the useful simulation. The complete GPU buffer is retained,
+    // so skipped cohorts keep their last valid values and every particle is
+    // still drawn on every frame.
+    for (let i = activeCohort; i < particles.length; i += activeCohorts) {
       const p = particles[i]
-      const [fx, fy] = flow(p.x, p.y, t)
+      let o = i * STRIDE
+      const isTitle     = p.src === 'title'
+      const isButterfly = p.src === 'butterfly'
+      const isNoise     = p.src === 'noise'
+
+      // Once the authored residual-current window has ended, title material
+      // is optically absent. Park it directly in the corneal reservoir and
+      // stop evaluating its expensive wind/colour path. The butterfly is
+      // likewise skipped only after its anatomical dissolve is complete.
+      // Both pools resume while still invisible on the reverse transition.
+      const titleDormant = isTitle && eyeEnteringOrPresent &&
+        (!inFlight || stage.transition >= WIND_DISSOLVE_END)
+      const butterflyDormant = isButterfly && eyeEnteringOrPresent &&
+        butterflyDissolve >= 0.999
+      if (titleDormant || butterflyDormant) {
+        if (titleDormant) {
+          p.x = inFlight ? foxNext + p.ltxTo : fox + p.ltxFrom
+          p.y = inFlight ? foyNext + p.ltyTo : foy + p.ltyFrom
+          p.vx = 0
+          p.vy = 0
+        }
+        data[o++] = p.x
+        data[o++] = p.y
+        data[o++] = 0
+        data[o++] = 0
+        data[o++] = 0
+        data[o++] = 0
+        data[o++] = 0
+        continue
+      }
+
+      // Dense particle fields do not require every individual point to be
+      // integrated on the same display tick. Interleaved cohorts preserve
+      // the complete draw buffer and update different material samples each
+      // refresh; their time step expands by the same factor, so motion speed
+      // and damping remain wall-clock invariant on 60–360 Hz displays.
+      // Inline the tiny flow field to avoid allocating one [x, y] tuple per
+      // particle per frame. The equations and values are unchanged.
+      const fx = Math.sin(p.y * 0.0035 + t * 0.4) - Math.cos(p.x * 0.0026 + t * 0.3) * 0.6
+      const fy = -Math.cos(p.x * 0.0035 + t * 0.35) + Math.sin(p.y * 0.0026 + t * 0.32) * 0.6
       let observerWake = 0
       let observerSide = 0
       if (observerActive) {
@@ -314,7 +448,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         observerSide = Math.tanh(across / 15)
       }
       p.observerInk = Math.max(
-        p.observerInk * 0.982,
+        p.observerInk * Math.pow(0.982, simulationTimeScale),
         observerWake
       )
 
@@ -379,9 +513,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         }
       }
 
-      const isTitle     = p.src === 'title'
-      const isButterfly = p.src === 'butterfly'
-      const isNoise     = p.src === 'noise'
       const isSpine     = isButterfly && p.bKind === 1
       const isAntenna   = isButterfly && p.bKind === 2
       const isWing      = isButterfly && p.bKind === 0
@@ -716,28 +847,35 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
 
       // Forces, integrate, wrap (N9 fix: butterfly does not wrap).
-      applyParticleForces(p, {
-        atx, aty, hasAbsTarget,
-        fx, fy,
-        bindCur, inFlight,
-        flightEase,
-        observerWake,
-        observerSide,
-        observerUX,
-        observerUY,
-        observerNX,
-        observerNY,
-        W: viewport.W, H: viewport.H,
-        windX, windY
-      })
+      forceContext.atx = atx
+      forceContext.aty = aty
+      forceContext.hasAbsTarget = hasAbsTarget
+      forceContext.fx = fx
+      forceContext.fy = fy
+      forceContext.bindCur = bindCur
+      forceContext.inFlight = inFlight
+      forceContext.flightEase = flightEase
+      forceContext.observerWake = observerWake
+      forceContext.observerSide = observerSide
+      forceContext.observerUX = observerUX
+      forceContext.observerUY = observerUY
+      forceContext.observerNX = observerNX
+      forceContext.observerNY = observerNY
+      forceContext.W = viewport.W
+      forceContext.H = viewport.H
+      forceContext.windX = windX
+      forceContext.windY = windY
+      forceContext.timeScale = simulationTimeScale
+      applyParticleForces(p, forceContext)
 
       if (!intro.active && inFlight && isTitle && hasAbsTarget) {
         const follow = eyeToHomeRoute
           ? 0.028 + smoothstep(0.32, 1, pT) * 0.038
           : 0.012 + smoothstep(0.35, 1, pT) * 0.046
-        p.x += (atx - p.x) * follow
-        p.y += (aty - p.y) * follow
-        const damp = 1 - follow * 0.42
+        const scaledFollow = 1 - Math.pow(1 - follow, simulationTimeScale)
+        p.x += (atx - p.x) * scaledFollow
+        p.y += (aty - p.y) * scaledFollow
+        const damp = Math.pow(1 - follow * 0.42, simulationTimeScale)
         p.vx *= damp
         p.vy *= damp
       }
@@ -745,9 +883,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       if (intro.active && isTitle && hasAbsTarget) {
         const settlePull = smoothstep(2.22, 3.0, intro.elapsed) * 0.028
         if (settlePull > 0) {
-          p.x += (atx - p.x) * settlePull
-          p.y += (aty - p.y) * settlePull
-          const damp = 1 - settlePull * 0.45
+          const scaledSettlePull = 1 - Math.pow(1 - settlePull, simulationTimeScale)
+          p.x += (atx - p.x) * scaledSettlePull
+          p.y += (aty - p.y) * scaledSettlePull
+          const damp = Math.pow(1 - settlePull * 0.45, simulationTimeScale)
           p.vx *= damp
           p.vy *= damp
         }
@@ -1141,6 +1280,101 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       data[o++] = alpha < 0.02 ? 0 : alpha
     }
 
+    forceFullSimulation = false
+    if (completedFullPass) {
+      // Every cohort was advanced by the full pass. Reset all clocks and
+      // restart from cohort zero; otherwise the next non-zero cohort would
+      // consume a stale elapsed time and visibly jump after resize/rebuild.
+      cohortLastUpdateAt.fill(frameNow)
+      simulationCohort = 0
+    } else {
+      simulationCohort = (simulationCohort + 1) % simulationCohorts
+    }
+
+    if (collectVisualTelemetry && telemetryCanvas) {
+      let sampleIndex = 0
+      for (let i = 0; i < particles.length; i += telemetryStride) {
+        const dataOffset = i * STRIDE
+        const previousOffset = sampleIndex * 4
+        const renderX = data[dataOffset]
+        const renderY = data[dataOffset + 1]
+        const size = data[dataOffset + 2]
+        const alpha = data[dataOffset + 6]
+        const previousX = telemetryPrevious[previousOffset]
+        const previousY = telemetryPrevious[previousOffset + 1]
+        const previousAlpha = telemetryPrevious[previousOffset + 3]
+        if (telemetryPrimed && (alpha >= 0.02 || previousAlpha >= 0.02)) {
+          const alphaWeight = (alpha + previousAlpha) * 0.5
+          telemetryMotion += Math.hypot(renderX - previousX, renderY - previousY) *
+            (1000 / telemetryDeltaMs) * alphaWeight
+        }
+        telemetryAlpha += alpha
+        telemetrySize += alpha < 0.02 ? 0 : size
+        telemetryPrevious[previousOffset] = renderX
+        telemetryPrevious[previousOffset + 1] = renderY
+        telemetryPrevious[previousOffset + 2] = size
+        telemetryPrevious[previousOffset + 3] = alpha
+        telemetryCount += 1
+        sampleIndex += 1
+      }
+      const motionEnergy = telemetryMotion / telemetryCount
+      const alphaMass = telemetryAlpha / telemetryCount
+      const meanParticleSize = telemetrySize / telemetryCount
+      runtimeFrameTelemetry.main.motionEnergy = motionEnergy
+      runtimeFrameTelemetry.main.alphaMass = alphaMass
+      runtimeFrameTelemetry.main.meanParticleSize = meanParticleSize
+      if (frameNow - timingReportedAt >= 220) {
+        telemetryCanvas.dataset.motionEnergy = motionEnergy.toFixed(4)
+        telemetryCanvas.dataset.alphaMass = alphaMass.toFixed(4)
+        telemetryCanvas.dataset.meanParticleSize = meanParticleSize.toFixed(4)
+      }
+      telemetryPrimed = true
+      telemetryLastAt = rafNow
+    }
+    const simulationFinishedAt = performance.now()
+    const measuredSimulationMs = simulationFinishedAt - cpuFrameStartedAt
+    const fullCostSample = measuredSimulationMs * activeCohorts
+    estimatedFullSimulationMs = estimatedFullSimulationMs === 0
+      ? fullCostSample
+      : estimatedFullSimulationMs * 0.88 + fullCostSample * 0.12
+    if (frameNow - lastCohortAdjustmentAt >= 480) {
+      // Reserve part of the delivered RAF interval for React, the eye layer
+      // and compositor submission. The controller can recover back toward
+      // one cohort on lighter machines or lower-refresh displays.
+      const deliveredFrameMs = timeScale * referenceFrameMs
+      // The delivered interval can already contain missed display ticks. Use
+      // the early lightweight probe when it found a faster native cadence so
+      // the scheduler does not mistake 180 delivered fps for a 180 Hz panel
+      // and settle into a self-fulfilling half-rate equilibrium on 360 Hz.
+      const displayBudgetMs = getMeasuredRefreshBudget()
+      const targetFrameMs = displayBudgetMs
+        ? Math.min(deliveredFrameMs, displayBudgetMs)
+        : deliveredFrameMs
+      const workBudgetMs = Math.max(1.45, Math.min(8.5, targetFrameMs * 0.62))
+      const rawDesired = Math.max(1, Math.min(4, Math.ceil(estimatedFullSimulationMs / workBudgetMs)))
+      const canChange = frameNow - lastCohortChangeAt >= 1200
+      const overloaded = estimatedFullSimulationMs > workBudgetMs * simulationCohorts * 1.10
+      const comfortablyUnder = simulationCohorts > 1
+        && estimatedFullSimulationMs < workBudgetMs * (simulationCohorts - 1) * 0.72
+      const desiredCohorts = canChange && overloaded
+        ? Math.max(simulationCohorts, rawDesired)
+        : canChange && comfortablyUnder
+          ? simulationCohorts - 1
+          : simulationCohorts
+      if (desiredCohorts !== simulationCohorts) {
+        simulationCohorts = desiredCohorts
+        simulationCohort %= simulationCohorts
+        cohortLastUpdateAt.fill(frameNow)
+        lastCohortChangeAt = frameNow
+        if (collectVisualTelemetry && telemetryCanvas) {
+          telemetryCanvas.dataset.cohortChanges = String(
+            Number(telemetryCanvas.dataset.cohortChanges ?? 0) + 1,
+          )
+        }
+      }
+      lastCohortAdjustmentAt = frameNow
+    }
+
     // ===== DRAW INTO FBO_A =====
     gl.bindFramebuffer(gl.FRAMEBUFFER, viewport.fboA.fbo)
     gl.viewport(0, 0, viewport.pixW, viewport.pixH)
@@ -1215,13 +1449,70 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     viewport.fboA = viewport.fboB
     viewport.fboB = tmp
 
+    const cpuFrameFinishedAt = performance.now()
+    if (collectVisualTelemetry) {
+      runtimeFrameTelemetry.main.sampledAt = frameNow
+      runtimeFrameTelemetry.main.simulationMs = simulationFinishedAt - cpuFrameStartedAt
+      runtimeFrameTelemetry.main.submitMs = cpuFrameFinishedAt - simulationFinishedAt
+      runtimeFrameTelemetry.main.frameCpuMs = cpuFrameFinishedAt - cpuFrameStartedAt
+      runtimeFrameTelemetry.main.cohorts = simulationCohorts
+    }
+
+    if (collectVisualTelemetry && telemetryCanvas && frameNow - timingReportedAt >= 220) {
+      telemetryCanvas.dataset.simulationMs = (simulationFinishedAt - cpuFrameStartedAt).toFixed(2)
+      telemetryCanvas.dataset.gpuSubmitMs = (cpuFrameFinishedAt - simulationFinishedAt).toFixed(2)
+      telemetryCanvas.dataset.frameCpuMs = (cpuFrameFinishedAt - cpuFrameStartedAt).toFixed(2)
+      telemetryCanvas.dataset.simulationCohorts = String(simulationCohorts)
+      timingReportedAt = frameNow
+    }
+
     raf = requestAnimationFrame(render)
   }
 
   return {
+    prepareTransition(field) {
+      // A plan is valid only after the current field has been assigned and
+      // while no transition is mutating the From coordinates.
+      if (!stage.currentField || stage.nextField || lastCurrentField !== stage.currentField) return false
+      if (preparedFromField !== stage.currentField) {
+        preparedFromField = stage.currentField
+        preparedPlans.clear()
+        pendingPlans.clear()
+        planGeneration += 1
+      }
+      if (preparedPlans.has(field) || pendingPlans.has(field)) return true
+      const startedAt = performance.now()
+      const sourceField = stage.currentField
+      const generation = planGeneration
+      pendingPlans.add(field)
+      void titlePlanCompiler.compile(particles, titleIdx, field).then((plan) => {
+        pendingPlans.delete(field)
+        if (
+          generation !== planGeneration
+          || stage.currentField !== sourceField
+          || stage.nextField !== null
+        ) return
+        preparedPlans.set(field, plan)
+        if (collectVisualTelemetry && telemetryCanvas) {
+          telemetryCanvas.dataset.transportPlan = 'worker-ready'
+          telemetryCanvas.dataset.transportPrepareMs = (performance.now() - startedAt).toFixed(2)
+        }
+      }).catch(() => {
+        pendingPlans.delete(field)
+        if (collectVisualTelemetry && telemetryCanvas) {
+          telemetryCanvas.dataset.transportPlan = 'worker-failed'
+        }
+      })
+      if (collectVisualTelemetry && telemetryCanvas) {
+        telemetryCanvas.dataset.transportCaptureMs = (performance.now() - startedAt).toFixed(2)
+      }
+      return true
+    },
     start() {
       if (running) return
       running = true
+      lastFrameAt = performance.now()
+      cohortLastUpdateAt.fill(lastFrameAt)
       raf = requestAnimationFrame(render)
     },
     stop() {
@@ -1230,6 +1521,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         cancelAnimationFrame(raf)
         raf = 0
       }
+    },
+    dispose() {
+      running = false
+      if (raf) cancelAnimationFrame(raf)
+      raf = 0
+      titlePlanCompiler.dispose()
+      preparedPlans.clear()
+      pendingPlans.clear()
     },
     isRunning() { return running }
   }

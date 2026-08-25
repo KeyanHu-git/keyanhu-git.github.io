@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, ReactNode, Ref } from 'react'
 import type { PageDef, WorkEntry } from '../content/pages'
 import styles from './ResearchPage.module.css'
 
@@ -9,6 +9,7 @@ interface ResearchPageProps {
   imageWidth?: number
   renderFigure?: (paper: WorkEntry, eager: boolean) => ReactNode
   figureCaption?: string | null
+  layerRef?: Ref<HTMLElement>
 }
 
 export default function ResearchPage({
@@ -18,6 +19,7 @@ export default function ResearchPage({
   imageWidth = 21,
   renderFigure,
   figureCaption = 'representative figure',
+  layerRef,
 }: ResearchPageProps) {
   const layerStyle = {
     opacity,
@@ -28,6 +30,7 @@ export default function ResearchPage({
 
   return (
     <section
+      ref={layerRef}
       className={styles.layer}
       style={layerStyle}
       aria-hidden={opacity < 0.05}

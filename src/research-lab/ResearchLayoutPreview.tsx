@@ -60,6 +60,7 @@ export default function ResearchLayoutPreview() {
       phase: 'idle',
       progress: 0,
       speedMultiplier: 1,
+      eyeSessionId: 0,
     })
     // The iframe has a fresh controller; this is deliberately initial-only.
     // eslint-disable-next-line react-hooks/exhaustive-deps

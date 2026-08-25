@@ -34,6 +34,8 @@ export interface ForcesContext {
   /** Optional external wind acceleration, used by pool interactions. */
   windX?: number
   windY?: number
+  /** Wall-clock step relative to the authored 180 Hz simulation cadence. */
+  timeScale: number
 }
 
 /** Compute per-particle acceleration, integrate velocity + position,
@@ -100,10 +102,26 @@ export function applyParticleForces(p: Particle, ctx: ForcesContext): void {
     const idleDamp = 0.92 - (ctx.bindCur - 0.5) * 0.2
     damp = idleDamp + (0.78 - idleDamp) * flightEase
   } else damp = 0.92
-  p.vx = p.vx * damp + ax
-  p.vy = p.vy * damp + ay
-  p.x += p.vx
-  p.y += p.vy
+  // The original material was tuned on a 180 Hz presentation path. Apply
+  // the same discrete response in fractional/full reference steps so a
+  // 360 Hz panel gets twice as many smaller updates instead of making the
+  // particles move twice as fast. A four-cohort field on a temporarily
+  // half-rate 360 Hz path can legitimately accumulate about four reference
+  // steps. Preserve that wall-clock time with bounded unit substeps rather
+  // than truncating it and making the material slow down under load.
+  let remaining = Math.max(0.25, Math.min(6, ctx.timeScale))
+  while (remaining > 0.0001) {
+    const step = Math.min(1, remaining)
+    const dampStep = Math.pow(damp, step)
+    const accelerationGain = damp === 1
+      ? step
+      : (1 - dampStep) / (1 - damp)
+    p.vx = p.vx * dampStep + ax * accelerationGain
+    p.vy = p.vy * dampStep + ay * accelerationGain
+    p.x += p.vx * step
+    p.y += p.vy * step
+    remaining -= step
+  }
 
   // Wrap-around: title & noise pools only. Butterfly particles must
   // NOT wrap — their wing targets can briefly leave the viewport when

@@ -96,6 +96,8 @@ export interface ParticleHandle {
   /** Push a partial stage update. `currentField`/`nextField` identity
    *  changes trigger local-target reshuffles. */
   setStage(s: Partial<ParticleStage>): void
+  /** Prepare an immutable destination pairing outside the transition frame. */
+  prepareTransition(field: TargetField): boolean
   /** Suspend / resume the RAF loop (e.g. when the tab is hidden). */
   setActive(active: boolean): void
   /** Clear accumulated feedback trails without rebuilding particle state. */

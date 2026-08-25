@@ -65,12 +65,12 @@ function hasFiniteTargets(num: number, toXY: Float32Array): boolean {
   return true
 }
 
-function assignToHilbertTransport(
+function buildHilbertTransportPlan(
   particles: Particle[], titleIdx: Int32Array, field: TargetField
-): boolean {
+): Float32Array | null {
   const num = titleIdx.length
   const total = field.points.length / 2
-  if (num <= 0 || total <= 0) return false
+  if (num <= 0 || total <= 0) return null
 
   let maxSourceX = 1
   let maxSourceY = 1
@@ -105,15 +105,102 @@ function assignToHilbertTransport(
     delayForPair: () => 0,
   })
   if (!isValidPlanLength(num, plan) || !hasFiniteTargets(num, plan.toXY)) {
-    return false
+    return null
+  }
+  return plan.toXY
+}
+
+export interface TitleTargetPlan {
+  /** Identity of the destination field this immutable plan was built for. */
+  field: TargetField
+  /** Destination coordinates in titleIdx order. */
+  toXY: Float32Array
+}
+
+export interface LegacyTitlePlanInput {
+  sourceXY: Float32Array
+  targetXY: Float32Array
+}
+
+/** Snapshot the small immutable inputs that may be transferred to a Worker. */
+export function captureLegacyTitlePlanInput(
+  particles: Particle[], titleIdx: Int32Array, field: TargetField
+): LegacyTitlePlanInput {
+  const num = titleIdx.length
+  const total = field.points.length / 2
+  const sourceXY = new Float32Array(num * 2)
+  const targetXY = new Float32Array(num * 2)
+  for (let i = 0; i < num; i++) {
+    const particle = particles[titleIdx[i]]
+    sourceXY[i * 2] = particle.ltxFrom
+    sourceXY[i * 2 + 1] = particle.ltyFrom
+    const idx = targetPointIndex(i, num, total, field.assignment) * 2
+    targetXY[i * 2] = field.points[idx]
+    targetXY[i * 2 + 1] = field.points[idx + 1]
+  }
+  return { sourceXY, targetXY }
+}
+
+export function buildLegacyTitlePlanFromInput({
+  sourceXY,
+  targetXY,
+}: LegacyTitlePlanInput): Float32Array {
+  const num = sourceXY.length / 2
+  const fromOrder = Array.from({ length: num }, (_, i) => i)
+  fromOrder.sort((a, b) => (
+    sourceXY[a * 2] + sourceXY[a * 2 + 1]
+  ) - (
+    sourceXY[b * 2] + sourceXY[b * 2 + 1]
+  ))
+
+  const toOrder = Array.from({ length: num }, (_, i) => i)
+  toOrder.sort((a, b) => (
+    targetXY[a * 2] + targetXY[a * 2 + 1]
+  ) - (
+    targetXY[b * 2] + targetXY[b * 2 + 1]
+  ))
+
+  const toXY = new Float32Array(num * 2)
+  for (let i = 0; i < num; i++) {
+    const particleSlot = fromOrder[i]
+    const targetSlot = toOrder[i]
+    toXY[particleSlot * 2] = targetXY[targetSlot * 2]
+    toXY[particleSlot * 2 + 1] = targetXY[targetSlot * 2 + 1]
+  }
+  return toXY
+}
+
+/**
+ * Compute a transport plan without mutating live particle state.
+ *
+ * O(N log N) pairing can be prepared while a page is being read, then
+ * applied in O(N) when a transition starts. Keeping the plan immutable also
+ * prevents background preparation from partially changing the visible field.
+ */
+export function buildTitleTargetPlan(
+  particles: Particle[], titleIdx: Int32Array, field: TargetField
+): TitleTargetPlan {
+  if (resolveTitleTransportMode() === 'hilbert') {
+    try {
+      const toXY = buildHilbertTransportPlan(particles, titleIdx, field)
+      if (toXY) return { field, toXY }
+    } catch {
+      // Fall back to the proven title transport below.
+    }
   }
 
-  for (let k = 0; k < num; k++) {
+  const input = captureLegacyTitlePlanInput(particles, titleIdx, field)
+  return { field, toXY: buildLegacyTitlePlanFromInput(input) }
+}
+
+export function applyTitleTargetPlan(
+  particles: Particle[], titleIdx: Int32Array, plan: TitleTargetPlan
+) {
+  for (let k = 0; k < titleIdx.length; k++) {
     const p = particles[titleIdx[k]]
     p.ltxTo = plan.toXY[k * 2]
     p.ltyTo = plan.toXY[k * 2 + 1]
   }
-  return true
 }
 
 /**
@@ -132,44 +219,7 @@ function assignToHilbertTransport(
 export function assignToOptimal(
   particles: Particle[], titleIdx: Int32Array, field: TargetField
 ) {
-  if (resolveTitleTransportMode() === 'hilbert') {
-    try {
-      if (assignToHilbertTransport(particles, titleIdx, field)) return
-    } catch {
-      // Fall back to the proven title transport below.
-    }
-  }
-
-  const num = titleIdx.length
-  const total = field.points.length / 2
-
-  // sample `num` To candidates from the new field
-  const toX = new Float32Array(num)
-  const toY = new Float32Array(num)
-  for (let i = 0; i < num; i++) {
-    const idx = targetPointIndex(i, num, total, field.assignment) * 2
-    toX[i] = field.points[idx]
-    toY[i] = field.points[idx + 1]
-  }
-
-  // sort both lists by the same monotonic projection (x + y)
-  const fromOrder = Array.from({ length: num }, (_, i) => i)
-  fromOrder.sort((a, b) => {
-    const pa = particles[titleIdx[a]]
-    const pb = particles[titleIdx[b]]
-    return (pa.ltxFrom + pa.ltyFrom) - (pb.ltxFrom + pb.ltyFrom)
-  })
-
-  const toOrder = Array.from({ length: num }, (_, i) => i)
-  toOrder.sort((a, b) => (toX[a] + toY[a]) - (toX[b] + toY[b]))
-
-  // pair index-by-index → monotonic OT plan
-  for (let i = 0; i < num; i++) {
-    const p = particles[titleIdx[fromOrder[i]]]
-    const j = toOrder[i]
-    p.ltxTo = toX[j]
-    p.ltyTo = toY[j]
-  }
+  applyTitleTargetPlan(particles, titleIdx, buildTitleTargetPlan(particles, titleIdx, field))
 }
 
 /** Called when the controller commits — the previous `nextField` is

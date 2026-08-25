@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import {
+  Profiler,
+  useEffect,
+  useRef,
+  useState,
+  type ProfilerOnRenderCallback,
+} from 'react'
 import BackgroundScene from '../components/BackgroundScene'
 import FinalEyeScene from '../components/FinalEyeScene'
 import PageStage from '../components/PageStage'
 import TOC from '../components/TOC'
 import {
   LOOP_TRANSITION_MS,
-  loopEyeExitProgress,
   pageController,
 } from '../flow/pageController'
 import {
@@ -23,8 +28,39 @@ import {
   type DissolveDesign,
   type EyeEntryDesign,
 } from '../flow/dissolveDesign'
+import PerformanceBench from './PerformanceBench'
+import { getMeasuredRefreshBudget } from '../performance/refreshRate'
+import { runtimeFrameTelemetry } from '../performance/runtimeTelemetry'
+import {
+  aggregateRuns,
+  phaseAt,
+  summarizeRun,
+  type AggregateReport,
+  type BenchRoute,
+  type FrameSample,
+  type LongTaskSample,
+  type ReactCommitSample,
+  type RunReport,
+} from './benchMetrics'
 
 type Route = 'eye-entry' | 'loop'
+
+type ActiveBenchRun = {
+  startedAt: number
+  lastFrameAt: number
+  frames: FrameSample[]
+  longTasks: LongTaskSample[]
+  reactCommits: ReactCommitSample[]
+  observer: PerformanceObserver | null
+  eyeCanvas: HTMLCanvasElement | null
+  mainCanvas: HTMLCanvasElement | null
+  transportPlan: string
+}
+
+type BenchQueue = {
+  target: number
+  reports: RunReport[]
+}
 
 const ENTRY_NOTES: Record<EyeEntryDesign, string> = {
   baseline: 'original transport — comparison control',
@@ -35,8 +71,9 @@ const ENTRY_NOTES: Record<EyeEntryDesign, string> = {
   'wind-dissolve': 'brief hold, then each particle shrinks, darkens, and leaves in the wind',
 }
 
-// Establish the inspected state before the particle canvas mounts.
-pageController.setLabEyeEntrance(0)
+// Establish an idle source before the particle canvas mounts. The worker can
+// then prepare 03 -> 04 transport before the first timing-only live replay.
+pageController.setLabIdle('earth-observation')
 
 function clamp01(value: number) {
   return Math.max(0, Math.min(1, value))
@@ -81,46 +118,307 @@ export default function TransitionLab() {
   const [historyResetToken, setHistoryResetToken] = useState(0)
   const [dissolveDesign, setDissolveDesign] = useState<DissolveDesign>(DEFAULT_DISSOLVE_DESIGN)
   const [entryDesign, setEntryDesign] = useState<EyeEntryDesign>('wind-dissolve')
+  const [benchReport, setBenchReport] = useState<AggregateReport | null>(null)
+  const [benchRunning, setBenchRunning] = useState(false)
+  const [benchCompletedRuns, setBenchCompletedRuns] = useState(0)
   const rafRef = useRef(0)
+  const preparationRafRef = useRef(0)
+  const preparationResolveRef = useRef<(() => void) | null>(null)
+  const replayGenerationRef = useRef(0)
+  const benchDelayRef = useRef(0)
+  const baselineIntervalsRef = useRef<number[]>([])
+  const activeBenchRunRef = useRef<ActiveBenchRun | null>(null)
+  const benchQueueRef = useRef<BenchQueue | null>(null)
 
   useEffect(() => {
-    if (route === 'eye-entry') pageController.setLabEyeEntrance(progress)
-    else pageController.setLabTransition(progress)
-  }, [progress, route])
-
-  useEffect(() => () => {
-    if (rafRef.current) cancelAnimationFrame(rafRef.current)
+    let calibrationRaf = 0
+    let resizeTimer = 0
+    let previous = 0
+    const calibrate = (now: number) => {
+      if (previous > 0) baselineIntervalsRef.current.push(now - previous)
+      previous = now
+      if (baselineIntervalsRef.current.length < 120) {
+        calibrationRaf = requestAnimationFrame(calibrate)
+      }
+    }
+    const restartCalibration = () => {
+      cancelAnimationFrame(calibrationRaf)
+      baselineIntervalsRef.current = []
+      previous = 0
+      if (!document.hidden) calibrationRaf = requestAnimationFrame(calibrate)
+    }
+    const onVisibilityChange = () => restartCalibration()
+    const onResize = () => {
+      window.clearTimeout(resizeTimer)
+      resizeTimer = window.setTimeout(restartCalibration, 180)
+    }
+    restartCalibration()
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('resize', onResize)
+    return () => {
+      cancelAnimationFrame(calibrationRaf)
+      window.clearTimeout(resizeTimer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('resize', onResize)
+    }
   }, [])
 
-  function stop() {
+  useEffect(() => () => {
+    replayGenerationRef.current += 1
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
+    cancelPreparationWait()
+    if (benchDelayRef.current) window.clearTimeout(benchDelayRef.current)
+    activeBenchRunRef.current?.observer?.disconnect()
+  }, [])
+
+  const onProfileRender: ProfilerOnRenderCallback = (_id, _phase, actualDuration) => {
+    const activeRun = activeBenchRunRef.current
+    if (!activeRun) return
+    activeRun.reactCommits.push({
+      elapsedMs: performance.now() - activeRun.startedAt,
+      durationMs: actualDuration,
+    })
+  }
+
+  function beginBenchRun(startedAt: number) {
+    const activeRun: ActiveBenchRun = {
+      startedAt,
+      lastFrameAt: startedAt,
+      frames: [],
+      longTasks: [],
+      reactCommits: [],
+      observer: null,
+      eyeCanvas: document.querySelector<HTMLCanvasElement>('canvas[aria-label*="breathing particle eye"]'),
+      mainCanvas: document.querySelector<HTMLCanvasElement>('canvas[data-particle-field="main"]'),
+      transportPlan: document.querySelector<HTMLCanvasElement>('canvas[data-particle-field="main"]')?.dataset.transportPlan ?? 'unknown',
+    }
+    if ('PerformanceObserver' in window) {
+      try {
+        activeRun.observer = new PerformanceObserver((list) => {
+          list.getEntries().forEach((entry) => {
+            activeRun.longTasks.push({
+              elapsedMs: entry.startTime - startedAt,
+              durationMs: entry.duration,
+            })
+          })
+        })
+        activeRun.observer.observe({ entryTypes: ['longtask'] })
+      } catch {
+        activeRun.observer = null
+      }
+    }
+    activeBenchRunRef.current = activeRun
+  }
+
+  function sampleBenchFrame(now: number, nextProgress: number, runRoute: BenchRoute, runWindDissolve: boolean) {
+    const activeRun = activeBenchRunRef.current
+    if (!activeRun) return
+    const intervalMs = now - activeRun.lastFrameAt
+    activeRun.lastFrameAt = now
+    const freshnessWindow = Math.max(12, intervalMs * 2)
+    const mainFresh = Math.abs(now - runtimeFrameTelemetry.main.sampledAt) <= freshnessWindow
+    const eyeFresh = Math.abs(now - runtimeFrameTelemetry.eye.sampledAt) <= freshnessWindow
+    const eyeSubmit = eyeFresh && runtimeFrameTelemetry.eye.rendered
+      ? runtimeFrameTelemetry.eye.submitMs
+      : 0
+    const motionEnergy = mainFresh ? runtimeFrameTelemetry.main.motionEnergy : Number.NaN
+    const alphaMass = mainFresh ? runtimeFrameTelemetry.main.alphaMass : Number.NaN
+    const meanParticleSize = mainFresh ? runtimeFrameTelemetry.main.meanParticleSize : Number.NaN
+    const transportState = activeRun.mainCanvas?.dataset.transportPlan
+    if (transportState === 'prepared' || transportState === 'sync-fallback') {
+      activeRun.transportPlan = transportState
+    }
+    activeRun.frames.push({
+      intervalMs,
+      progress: nextProgress,
+      phase: phaseAt(runRoute, nextProgress, runWindDissolve),
+      elapsedMs: now - activeRun.startedAt,
+      eyeSubmitMs: Number.isFinite(eyeSubmit) ? eyeSubmit : null,
+      eyeRuntimeState: activeRun.eyeCanvas?.dataset.runtimeState ?? 'not-mounted',
+      mainFrameCpuMs: mainFresh ? runtimeFrameTelemetry.main.frameCpuMs : null,
+      mainSimulationMs: mainFresh ? runtimeFrameTelemetry.main.simulationMs : null,
+      mainSubmitMs: mainFresh ? runtimeFrameTelemetry.main.submitMs : null,
+      simulationCohorts: mainFresh ? runtimeFrameTelemetry.main.cohorts : null,
+      motionEnergy: Number.isFinite(motionEnergy) ? motionEnergy : null,
+      alphaMass: Number.isFinite(alphaMass) ? alphaMass : null,
+      meanParticleSize: Number.isFinite(meanParticleSize) ? meanParticleSize : null,
+    })
+  }
+
+  function finishBenchRun() {
+    const activeRun = activeBenchRunRef.current
+    if (!activeRun) return null
+    activeRun.observer?.disconnect()
+    activeBenchRunRef.current = null
+    return summarizeRun({
+      frames: activeRun.frames,
+      baselineIntervals: baselineIntervalsRef.current,
+      longTasks: activeRun.longTasks,
+      reactCommits: activeRun.reactCommits,
+      displayBudgetMs: getMeasuredRefreshBudget(),
+      transportPlan: activeRun.transportPlan,
+    })
+  }
+
+  function cancelBenchRun() {
+    activeBenchRunRef.current?.observer?.disconnect()
+    activeBenchRunRef.current = null
+  }
+
+  function stop() {
+    replayGenerationRef.current += 1
+    if (rafRef.current) cancelAnimationFrame(rafRef.current)
+    cancelPreparationWait()
+    if (benchDelayRef.current) window.clearTimeout(benchDelayRef.current)
     rafRef.current = 0
+    benchDelayRef.current = 0
+    cancelBenchRun()
+    benchQueueRef.current = null
+    setBenchRunning(false)
     setPlaying(false)
   }
 
-  function replay() {
-    stop()
+  function cancelPreparationWait() {
+    if (preparationRafRef.current) cancelAnimationFrame(preparationRafRef.current)
+    preparationRafRef.current = 0
+    const settle = preparationResolveRef.current
+    preparationResolveRef.current = null
+    settle?.()
+  }
+
+  function waitForPreparationFrame() {
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        preparationRafRef.current = 0
+        if (preparationResolveRef.current === finish) preparationResolveRef.current = null
+        resolve()
+      }
+      preparationResolveRef.current = finish
+      preparationRafRef.current = requestAnimationFrame(finish)
+    })
+  }
+
+  function waitForPreparedTransport(generation: number) {
+    return new Promise<void>((resolve) => {
+      const startedAt = performance.now()
+      const finish = () => {
+        if (preparationRafRef.current) cancelAnimationFrame(preparationRafRef.current)
+        preparationRafRef.current = 0
+        if (preparationResolveRef.current === finish) preparationResolveRef.current = null
+        resolve()
+      }
+      preparationResolveRef.current = finish
+      const check = () => {
+        if (generation !== replayGenerationRef.current) {
+          finish()
+          return
+        }
+        const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-particle-field="main"]')
+        const state = canvas?.dataset.transportPlan
+        if (state === 'worker-ready' || state === 'worker-failed' || performance.now() - startedAt >= 1200) {
+          finish()
+          return
+        }
+        preparationRafRef.current = requestAnimationFrame(check)
+      }
+      preparationRafRef.current = requestAnimationFrame(check)
+    })
+  }
+
+  async function startReplay(measure: boolean) {
+    const generation = ++replayGenerationRef.current
     setHistoryResetToken((value) => value + 1)
     setProgress(0)
     setPlaying(true)
-    const duration = route === 'eye-entry'
-      ? entryDesign === 'wind-dissolve' ? WIND_ENTRY_TOTAL_MS : FINAL_EYE_ENTRANCE_MS
+    const runRoute = route
+    const runWindDissolve = runRoute === 'eye-entry' && entryDesign === 'wind-dissolve'
+    const duration = runRoute === 'eye-entry'
+      ? runWindDissolve ? WIND_ENTRY_TOTAL_MS : FINAL_EYE_ENTRANCE_MS
       : LOOP_TRANSITION_MS
+
+    const mainCanvas = document.querySelector<HTMLCanvasElement>('canvas[data-particle-field="main"]')
+    if (mainCanvas && mainCanvas.dataset.transportPlan !== 'worker-ready') {
+      mainCanvas.dataset.transportPlan = 'awaiting-worker'
+    }
+    pageController.setLabIdle(runRoute === 'eye-entry' ? 'earth-observation' : 'about')
+    // Give the renderer one paint to commit the source field, then wait only
+    // for off-thread transport preparation. This wait is outside measurement.
+    await waitForPreparationFrame()
+    if (generation !== replayGenerationRef.current) return
+    await waitForPreparedTransport(generation)
+    if (generation !== replayGenerationRef.current) return
 
     // Reset both feedback textures before advancing the particle clock.
     rafRef.current = requestAnimationFrame(() => {
       const startedAt = performance.now()
-      const tick = () => {
-        const next = Math.min(1, (performance.now() - startedAt) / duration)
-        setProgress(next)
+      let lastUiProgressAt = Number.NEGATIVE_INFINITY
+      let renderedProgress = 0
+      if (measure) beginBenchRun(startedAt)
+      const tick = (now: number) => {
+        const next = Math.min(1, (now - startedAt) / duration)
+        // Scene RAFs registered before this playback driver have just
+        // rendered the previously submitted progress at the same timestamp.
+        // Attribute their costs to that progress, then submit the next state.
+        if (measure) sampleBenchFrame(now, renderedProgress, runRoute, runWindDissolve)
+        if (runRoute === 'eye-entry') pageController.setLabEyeEntrance(next)
+        else pageController.setLabTransition(next)
+        renderedProgress = next
+        // Controls and DOM labels do not need to reconcile at display Hz;
+        // the particle and eye renderers consume the exact controller frame.
+        // During measurement the controls are hidden and renderers consume
+        // the controller directly. Re-rendering this whole studio at 60 Hz
+        // would benchmark the dashboard, not the production transition.
+        if (next >= 1 || (!measure && now - lastUiProgressAt >= 1000 / 60)) {
+          setProgress(next)
+          lastUiProgressAt = now
+        }
         if (next < 1) rafRef.current = requestAnimationFrame(tick)
         else {
           rafRef.current = 0
           setPlaying(false)
+          if (measure) {
+            const report = finishBenchRun()
+            const queue = benchQueueRef.current
+            if (report && queue) {
+              queue.reports.push(report)
+              setBenchCompletedRuns(queue.reports.length)
+              if (report.verdict === 'invalid') {
+                setBenchReport(aggregateRuns(queue.reports))
+                benchQueueRef.current = null
+                setBenchRunning(false)
+              } else if (queue.reports.length < queue.target) {
+                benchDelayRef.current = window.setTimeout(() => {
+                  benchDelayRef.current = 0
+                  void startReplay(true)
+                }, 420)
+              } else {
+                // Do not render thousands of per-frame strip nodes between
+                // runs: the benchmark must not become its own workload.
+                setBenchReport(aggregateRuns(queue.reports))
+                benchQueueRef.current = null
+                setBenchRunning(false)
+              }
+            }
+          }
         }
       }
       rafRef.current = requestAnimationFrame(tick)
     })
+  }
+
+  function replay() {
+    stop()
+    void startReplay(false)
+  }
+
+  function runBenchmark() {
+    stop()
+    const target = 5
+    benchQueueRef.current = { target, reports: [] }
+    setBenchReport(null)
+    setBenchCompletedRuns(0)
+    setBenchRunning(true)
+    void startReplay(true)
   }
 
   function scrub(next: number) {
@@ -128,6 +426,8 @@ export default function TransitionLab() {
     if (next < progress - 0.004) {
       setHistoryResetToken((value) => value + 1)
     }
+    if (route === 'eye-entry') pageController.setLabEyeEntrance(next)
+    else pageController.setLabTransition(next)
     setProgress(next)
   }
 
@@ -135,6 +435,7 @@ export default function TransitionLab() {
     stop()
     if (route === 'eye-entry') setEntryDesign(next)
     else if (next !== 'wind-dissolve') setDissolveDesign(next)
+    pageController.setLabIdle(route === 'eye-entry' ? 'earth-observation' : 'about')
     setProgress(0)
     setHistoryResetToken((value) => value + 1)
   }
@@ -143,6 +444,7 @@ export default function TransitionLab() {
     if (next === route) return
     stop()
     setRoute(next)
+    pageController.setLabIdle(next === 'eye-entry' ? 'earth-observation' : 'about')
     setProgress(0)
     setHistoryResetToken((value) => value + 1)
   }
@@ -161,40 +463,52 @@ export default function TransitionLab() {
       ? clamp01((progress - eyeStart) / (1 - eyeStart))
       : smootherStep((progress - eyeStart) / (1 - eyeStart))
     : undefined
-  const eyeOpacity = route === 'eye-entry'
-    ? windDissolve
-      // The eye clock still begins at the authored handoff, but the renderer
-      // no longer switches on as a complete layer in a single frame.
-      ? smootherStep((progress - eyeStart) / 0.055)
-      : smootherStep((progress - 0.08) / 0.20)
-    : 1
   const phase = entryRoute
     ? windDissolve ? windPhaseAt(progress) : entryPhaseAt(progress)
     : loopPhaseAt(progress)
   const note = entryRoute ? ENTRY_NOTES[entryDesign] : selectedDesign.note
+  const exactProgressSource = windDissolve || route === 'loop'
+    ? pageController.getEyeFrameProgress
+    : undefined
 
   return (
-    <main className={styles.lab}>
-      <BackgroundScene
-        entered
-        historyResetToken={historyResetToken}
-        dissolveDesign={entryRoute ? undefined : dissolveDesign}
-        eyeEntryDesign={entryRoute ? entryDesign : undefined}
-        researchAnchorYRatio={0.2}
-        researchTitleScale={0.88}
+    <main className={`${styles.lab} ${benchRunning ? styles.benchmarking : ''}`}>
+      <Profiler id="transition-scene" onRender={onProfileRender}>
+        <>
+          <BackgroundScene
+            entered
+            historyResetToken={historyResetToken}
+            dissolveDesign={entryRoute ? undefined : dissolveDesign}
+            eyeEntryDesign={entryRoute ? entryDesign : undefined}
+            researchAnchorYRatio={0.2}
+            researchTitleScale={0.88}
+          />
+          <FinalEyeScene
+            prepare
+            visible
+            active
+            sessionId={historyResetToken}
+            exitProgress={0}
+            startSettled={!entryRoute}
+            dissolveDesign={dissolveDesign}
+            entranceProgress={windDissolve ? undefined : eyeFormation}
+            progressSource={exactProgressSource}
+          />
+          <div className={`${appStyles.chrome} ${appStyles.chromeReady}`}>
+            <PageStage />
+            <TOC />
+          </div>
+        </>
+      </Profiler>
+
+      <PerformanceBench
+        report={benchReport}
+        running={benchRunning}
+        completedRuns={benchCompletedRuns}
+        targetRuns={benchQueueRef.current?.target ?? 5}
+        onRun={runBenchmark}
+        onCancel={stop}
       />
-      <FinalEyeScene
-        present
-        exitProgress={entryRoute ? 0 : loopEyeExitProgress(progress)}
-        startSettled={!entryRoute}
-        dissolveDesign={dissolveDesign}
-        entranceProgress={eyeFormation}
-        opacity={eyeOpacity}
-      />
-      <div className={`${appStyles.chrome} ${appStyles.chromeReady}`}>
-        <PageStage />
-        <TOC />
-      </div>
 
       <aside className={styles.console} aria-label="Particle transition controls" data-no-advance>
         <header>

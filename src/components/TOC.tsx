@@ -1,25 +1,30 @@
 import { pageController } from '../flow/pageController'
-import { useStore } from '../flow/useStore'
+import { useStoreSelector } from '../flow/useStore'
 import { PAGES } from '../content/pages'
 import styles from './TOC.module.css'
 
 /**
- * Desktop: a quiet chapter ruler whose labels surface on approach/focus.
- * Compact layouts keep the established bottom progress navigation.
+ * A silent chapter ruler. Visible numbers would duplicate the page's own
+ * eyebrow and compete with the scene, so the ruler communicates state only
+ * through length and colour. The full page labels remain available to
+ * assistive technology through each button's aria-label.
  */
 export default function TOC() {
-  const state = useStore(pageController.store)
+  const currentId = useStoreSelector(pageController.store, (state) => state.currentId)
+  const toId = useStoreSelector(pageController.store, (state) => state.toId)
+  // Enter the closing layout before the eye arrives and retain it for the
+  // complete about -> home exit while currentId is still `about`.
+  const closingMode = currentId === 'about' || toId === 'about'
 
   return (
     <nav
-      className={`${styles.toc} ${state.currentId === 'about' ? styles.tocClosing : ''}`}
+      className={`${styles.toc} ${closingMode ? styles.tocClosing : ''}`}
       aria-label="Pages"
     >
       <ul>
         {PAGES.map((p) => {
-          const active = p.id === state.currentId
-          const pending = state.toId === p.id
-          const [index, ...nameParts] = p.tocLabel.trim().split(/\s+/)
+          const active = p.id === currentId
+          const pending = toId === p.id
           return (
             <li key={p.id}>
               <button
@@ -32,10 +37,6 @@ export default function TOC() {
                 aria-current={active ? 'page' : undefined}
               >
                 <span className={styles.dot} aria-hidden="true" />
-                <span className={styles.label} aria-hidden="true">
-                  <span className={styles.index}>{index}</span>
-                  <span className={styles.name}>{nameParts.join(' ')}</span>
-                </span>
               </button>
             </li>
           )

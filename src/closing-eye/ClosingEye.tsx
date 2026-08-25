@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EyeParticleRenderer, type EyeRenderFrame } from "./EyeParticleRenderer";
 import { EARTH_COAST_COORDINATES, EARTH_GEOGRAPHY_MAX_DETAIL, EARTH_LAND_COORDINATES, EARTH_LIGHT_COORDINATES } from "./earthGeographyData";
 import { FINAL_EYE_ENTRANCE_SECONDS } from "../flow/finalSceneTiming";
 import { DEFAULT_DISSOLVE_DESIGN, type DissolveDesign } from "../flow/dissolveDesign";
 import { particleVisualScaleForViewport } from "../engine/core/constants";
+import { runtimeFrameTelemetry } from "../performance/runtimeTelemetry";
 import "./ClosingEye.css";
 
 type Dot = {
@@ -343,17 +344,23 @@ function getEarthGeography() {
 }
 
 type ClosingEyeProps = {
+  active?: boolean;
+  sessionId?: number;
   exitProgress?: number;
   startSettled?: boolean;
   dissolveDesign?: DissolveDesign;
   entranceProgress?: number;
+  progressSource?: () => { entranceProgress?: number; exitProgress: number; sceneOpacity?: number };
 };
 
 export default function ClosingEye({
+  active = true,
+  sessionId = 0,
   exitProgress = 0,
   startSettled = false,
   dissolveDesign = DEFAULT_DISSOLVE_DESIGN,
   entranceProgress,
+  progressSource,
 }: ClosingEyeProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererLabelRef = useRef<HTMLSpanElement>(null);
@@ -368,7 +375,16 @@ export default function ClosingEye({
   const lastEntranceProgressRef = useRef(0);
   const exitProgressRef = useRef(exitProgress);
   const externalEntranceProgressRef = useRef(entranceProgress);
+  const progressSourceRef = useRef(progressSource);
   const dissolveDesignRef = useRef(dissolveDesign);
+  const startSettledRef = useRef(startSettled);
+  const activeRef = useRef(active);
+  const runtimeRef = useRef<{
+    start: () => void;
+    stop: () => void;
+    resetSession: () => void;
+    rebuild: () => void;
+  } | null>(null);
   const configRef = useRef<Config>({ detail: 1, brightness: 1.15, breath: 1, breathDuration: 9.6, muscleFlow: 1, flowSpeed: 0.85, irisGlow: 1, earth: 1.55, globeSpeed: 1, earthX: -0.405, earthY: 0.54, earthScale: 1.05, earthLift: 1, earthGrain: 1, blinkPose: 0, blinkDuration: 0.68, entranceDuration: FINAL_EYE_ENTRANCE_SECONDS });
   const pausedRef = useRef(false);
   const blinkRequestRef = useRef(0);
@@ -393,7 +409,16 @@ export default function ClosingEye({
   const [paused, setPaused] = useState(false);
   const [reference, setReference] = useState(false);
   const [panel, setPanel] = useState(true);
-  const [introCycle, setIntroCycle] = useState(0);
+
+  // Motion inputs must be current before the session layout effect runs. A
+  // passive ref update can expose one retained-canvas frame from the previous
+  // route when the studio switches between entry and exit choreography.
+  activeRef.current = active;
+  exitProgressRef.current = clamp01(exitProgress);
+  externalEntranceProgressRef.current = entranceProgress;
+  progressSourceRef.current = progressSource;
+  dissolveDesignRef.current = dissolveDesign;
+  startSettledRef.current = startSettled;
 
   useEffect(() => {
     configRef.current = { detail, brightness, breath, breathDuration, muscleFlow, flowSpeed, irisGlow, earth, globeSpeed, earthX, earthY, earthScale, earthLift, earthGrain, blinkPose, blinkDuration, entranceDuration };
@@ -408,23 +433,29 @@ export default function ClosingEye({
   }, [paused]);
 
   useEffect(() => {
-    exitProgressRef.current = clamp01(exitProgress);
-  }, [exitProgress]);
+    if (active) runtimeRef.current?.start();
+    else runtimeRef.current?.stop();
+  }, [active]);
+
+  useLayoutEffect(() => {
+    runtimeRef.current?.resetSession();
+  }, [sessionId]);
 
   useEffect(() => {
-    externalEntranceProgressRef.current = entranceProgress;
-  }, [entranceProgress]);
-
-  useEffect(() => {
-    dissolveDesignRef.current = dissolveDesign;
-  }, [dissolveDesign]);
+    runtimeRef.current?.rebuild();
+  }, [detail]);
 
   useEffect(() => {
     const canvas = canvasRef.current!;
     if (!canvas) return;
-    const renderer = EyeParticleRenderer.create(canvas)!;
-    if (!renderer) return;
-    if (rendererLabelRef.current) rendererLabelRef.current.textContent = renderer.mode === "gpu" ? "gpu field" : "cpu fallback";
+    const studioSearch = new URLSearchParams(window.location.search);
+    const collectStudioTelemetry = import.meta.env.DEV && (
+      window.location.pathname.endsWith("/transition-lab")
+      || window.location.pathname.endsWith("/baseline")
+      || studioSearch.has("mobile-preview")
+    );
+    const collectFrameTelemetry = collectStudioTelemetry;
+    let renderer: ReturnType<typeof EyeParticleRenderer.create> = null;
 
     let width = 0;
     let height = 0;
@@ -473,9 +504,15 @@ export default function ClosingEye({
     let interiorPoints: Dot[] = [];
     let globePoints: GlobeDot[] = [];
     let raf = 0;
+    let running = false;
+    let resizeTimer = 0;
+    let measuredWidth = -1;
+    let measuredHeight = -1;
+    let measuredDpr = -1;
     let freezeTime = 0;
     let lastTime = performance.now();
     let lastTickTime = lastTime;
+    let lastSceneOpacity = -1;
     let pausedFrameDrawn = false;
     let fpsWindowStarted = lastTime;
     let fpsFrameCount = 0;
@@ -484,8 +521,8 @@ export default function ClosingEye({
     let pageVisible = !document.hidden;
     const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const introStartedAt = performance.now();
-    const blinkRand = seeded(91827 + introCycle * 97);
+    let introStartedAt = performance.now();
+    let blinkRand = seeded(91827);
     let observedBlinkRequest = blinkRequestRef.current;
     let blinkStartedAt = Number.NEGATIVE_INFINITY;
     let queuedBlinkAt = Number.POSITIVE_INFINITY;
@@ -981,23 +1018,36 @@ export default function ClosingEye({
           colorIndex: GLOBE_COLOR_INDEX.get(dot.color) ?? 0,
           kindGain: dot.kind === "light" ? 2.62 : dot.kind === "coast" ? 1.42 : dot.kind === "scan" ? 1.28 : dot.kind === "land" ? 0.48 : dot.kind === "ocean" ? 0.16 : dot.kind === "atmosphere" ? -0.82 : 0.24,
         }));
-      renderer.upload(interiorPoints, lidPoints, globePoints);
+      renderer?.upload(interiorPoints, lidPoints, globePoints);
       canvas.dataset.particleScale = particleScale.toFixed(3);
       canvas.dataset.particleCount = String(interiorPoints.length + lidPoints.length + globePoints.length);
     }
 
-    function resize() {
+    function applyResize() {
       const rect = canvas.getBoundingClientRect();
-      width = rect.width;
-      height = rect.height;
-      const compact = Math.min(width, height) < 720;
+      const nextWidth = rect.width;
+      const nextHeight = rect.height;
+      const compact = Math.min(nextWidth, nextHeight) < 720;
       const deviceDpr = window.devicePixelRatio || 1;
-      dpr = compact ? 1.5 : Math.min(deviceDpr, 1.5);
+      const nextDpr = compact ? 1.5 : Math.min(deviceDpr, 1.5);
+      if (nextWidth === measuredWidth && nextHeight === measuredHeight && nextDpr === measuredDpr) return;
+      const geometryChanged = nextWidth !== measuredWidth || nextHeight !== measuredHeight;
+      width = nextWidth;
+      height = nextHeight;
+      dpr = nextDpr;
+      measuredWidth = nextWidth;
+      measuredHeight = nextHeight;
+      measuredDpr = nextDpr;
       canvas.dataset.renderDpr = dpr.toFixed(2);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
-      renderer.resize(canvas.width, canvas.height);
-      rebuild();
+      renderer?.resize(canvas.width, canvas.height);
+      if (geometryChanged) rebuild();
+    }
+
+    function resize() {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(applyResize, 140);
     }
 
     function draw(time: number, deltaMs: number) {
@@ -1006,16 +1056,37 @@ export default function ClosingEye({
       const eyeH = eyeW * 0.54;
       const irisR = Math.min(eyeW * 0.205, eyeH * 0.43);
       const autoEntranceProgress = clamp01((time - introStartedAt) / Math.max(1000, config.entranceDuration * 1000));
-      const formationProgress = startSettled
+      const sourcedProgress = progressSourceRef.current?.();
+      const sourcedEntrance = sourcedProgress?.entranceProgress;
+      const formationProgress = startSettledRef.current
         ? 1
         : reducedMotion
         ? 1
+        : sourcedEntrance !== undefined
+          ? clamp01(sourcedEntrance)
         : externalEntranceProgressRef.current !== undefined
           ? clamp01(externalEntranceProgressRef.current)
-        : entranceModeRef.current === "scrub"
+          : entranceModeRef.current === "scrub"
           ? entranceScrubRef.current
           : autoEntranceProgress;
-      const rawExitProgress = exitProgressRef.current;
+      const rawExitProgress = sourcedProgress?.exitProgress ?? exitProgressRef.current;
+      const sceneOpacity = clamp01(sourcedProgress?.sceneOpacity ?? 1);
+      if (Math.abs(sceneOpacity - lastSceneOpacity) >= 0.0005) {
+        canvas.style.opacity = sceneOpacity.toFixed(4);
+        lastSceneOpacity = sceneOpacity;
+      }
+      // During the long wind phase the prepared eye owns only a cheap RAF
+      // check. Do not clear or submit the 35k-particle scene before its first
+      // visible photon; the exact handoff no longer depends on React cadence.
+      if (sceneOpacity <= 0.0001 && rawExitProgress <= 0.0001) {
+        if (canvas.dataset.runtimeState !== "active-latent") {
+          canvas.dataset.runtimeState = "active-latent";
+        }
+        return false;
+      }
+      if (canvas.dataset.runtimeState !== "active") {
+        canvas.dataset.runtimeState = "active";
+      }
       const exitAmount = reducedMotion
         ? (rawExitProgress > 0 ? 1 : 0)
         : smootherStep(rawExitProgress);
@@ -1052,7 +1123,7 @@ export default function ClosingEye({
       const earthReveal = earthRevealBase * (1 - exitAmount);
       const entranceStage = entranceStageAt(entranceProgress);
       lastEntranceProgressRef.current = entranceProgress;
-      if (time - lastStudioUpdateAt >= 40) {
+      if (collectStudioTelemetry && time - lastStudioUpdateAt >= 40) {
         if (entranceTimelineRef.current && document.activeElement !== entranceTimelineRef.current) {
           entranceTimelineRef.current.value = String(Math.round(entranceProgress * 1000));
         }
@@ -1203,15 +1274,11 @@ export default function ClosingEye({
       renderFrame.earthLift = config.earthLift;
       renderFrame.earthGrain = config.earthGrain;
       renderFrame.particleScale = particleVisualScaleForViewport(width, height);
-      return renderer.draw(renderFrame);
+      return renderer?.draw(renderFrame) ?? false;
     }
 
     function tick(now: number) {
-      if (!pageVisible) {
-        lastTickTime = now;
-        raf = requestAnimationFrame(tick);
-        return;
-      }
+      if (!running || !pageVisible || !activeRef.current) return;
       const deltaMs = Math.max(1, Math.min(40, now - lastTickTime));
       lastTickTime = now;
       const isPaused = pausedRef.current;
@@ -1222,12 +1289,17 @@ export default function ClosingEye({
         const submitStartedAt = performance.now();
         const rendered = draw(now, deltaMs);
         const submitDuration = performance.now() - submitStartedAt;
-        if (rendered) {
+        if (collectFrameTelemetry) {
+          runtimeFrameTelemetry.eye.sampledAt = now;
+          runtimeFrameTelemetry.eye.submitMs = submitDuration;
+          runtimeFrameTelemetry.eye.rendered = rendered;
+        }
+        if (collectStudioTelemetry && rendered) {
           submitTimeTotal += submitDuration;
           fpsFrameCount += 1;
         }
         const fpsElapsed = now - fpsWindowStarted;
-        if (fpsElapsed >= 750) {
+        if (collectStudioTelemetry && fpsElapsed >= 750) {
           const measuredFps = fpsFrameCount * 1000 / fpsElapsed;
           const averageSubmit = submitTimeTotal / Math.max(1, fpsFrameCount);
           canvas.dataset.fps = measuredFps.toFixed(1);
@@ -1243,7 +1315,46 @@ export default function ClosingEye({
         draw(freezeTime, deltaMs);
         pausedFrameDrawn = true;
       }
+      if (running && pageVisible && activeRef.current) raf = requestAnimationFrame(tick);
+    }
+
+    function start() {
+      if (running || !pageVisible || !activeRef.current || !renderer) return;
+      running = true;
+      lastTickTime = performance.now();
+      fpsWindowStarted = lastTickTime;
+      fpsFrameCount = 0;
+      submitTimeTotal = 0;
       raf = requestAnimationFrame(tick);
+      canvas.dataset.runtimeState = "active";
+    }
+
+    function stop() {
+      running = false;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      canvas.dataset.runtimeState = renderer ? "ready-paused" : "context-lost";
+    }
+
+    function resetSession() {
+      introStartedAt = performance.now();
+      // Production has always used a fixed authored blink sequence. A route
+      // session resets time, not the material choreography.
+      blinkRand = seeded(91827);
+      observedBlinkRequest = blinkRequestRef.current;
+      blinkStartedAt = Number.NEGATIVE_INFINITY;
+      queuedBlinkAt = Number.POSITIVE_INFINITY;
+      nextBlinkAt = introStartedAt + configRef.current.entranceDuration * 1000 + 2400 + blinkRand() * 2200;
+      livingCycleStartedAt = Number.NaN;
+      exitWasActive = false;
+      exitClosureOrigin = 0;
+      pointer.x = 0;
+      pointer.y = 0;
+      pointer.targetX = 0;
+      pointer.targetY = 0;
+      lastTickTime = introStartedAt;
+      pausedFrameDrawn = false;
+      if (renderer && activeRef.current && pageVisible) draw(introStartedAt, 16.7);
     }
 
     function move(event: PointerEvent) {
@@ -1262,23 +1373,147 @@ export default function ClosingEye({
         fpsFrameCount = 0;
         submitTimeTotal = 0;
         pausedFrameDrawn = false;
+        if (activeRef.current) start();
+      } else {
+        stop();
       }
     }
 
-    const observer = new ResizeObserver(resize);
-    observer.observe(canvas);
-    window.addEventListener("pointermove", move, { passive: true });
-    document.addEventListener("visibilitychange", visibilityChanged);
-    resize();
-    raf = requestAnimationFrame(tick);
+    function contextLost(event: Event) {
+      event.preventDefault();
+      stop();
+      renderer = null;
+      canvas.dataset.runtimeState = "context-lost";
+    }
+
+    function contextRestored() {
+      if (renderer) return;
+      renderer = EyeParticleRenderer.create(canvas);
+      if (!renderer) return;
+      renderer.resize(canvas.width, canvas.height);
+      renderer.upload(interiorPoints, lidPoints, globePoints);
+      warmAllPipelines();
+      canvas.dataset.runtimeState = "ready-paused";
+      if (activeRef.current && pageVisible) start();
+    }
+
+    let cancelled = false;
+    let observer: ResizeObserver | null = null;
+    let cancelScheduledStage = () => {};
+
+    function scheduleIdleStage(task: () => void, timeoutMs: number) {
+      let finished = false;
+      const idleWindow = window as typeof window & {
+        requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      let idleId: number | undefined;
+      const timeoutId = window.setTimeout(run, timeoutMs);
+      function run() {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(timeoutId);
+        if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId);
+        if (!cancelled) task();
+      }
+      idleId = idleWindow.requestIdleCallback?.(run, { timeout: timeoutMs });
+      return () => {
+        finished = true;
+        window.clearTimeout(timeoutId);
+        if (idleId !== undefined) idleWindow.cancelIdleCallback?.(idleId);
+      };
+    }
+
+    function warmAllPipelines() {
+      if (!renderer) return;
+      if (renderer.mode !== "gpu") {
+        canvas.dataset.warmPipelines = "canvas2d";
+        lastStudioUpdateAt = 0;
+        resetSession();
+        return;
+      }
+      const warmTime = performance.now();
+      const previousEntrance = externalEntranceProgressRef.current;
+      const previousExit = exitProgressRef.current;
+      const previousProgressSource = progressSourceRef.current;
+      try {
+        progressSourceRef.current = undefined;
+        externalEntranceProgressRef.current = 1;
+        exitProgressRef.current = 0;
+        livingCycleStartedAt = warmTime - configRef.current.breathDuration * 1000;
+        draw(warmTime, 16.7);
+        canvas.dataset.warmPipelines = "particle,aperture,radial,earth";
+      } finally {
+        externalEntranceProgressRef.current = previousEntrance;
+        exitProgressRef.current = previousExit;
+        progressSourceRef.current = previousProgressSource;
+        // Warming deliberately leaves a complete eye in the framebuffer.
+        // Restore the authored scene opacity unconditionally—even while the
+        // renderer is inactive—so the route host can never expose that frame
+        // before the first real transition draw.
+        const restoredOpacity = clamp01(previousProgressSource?.().sceneOpacity ?? 1);
+        canvas.style.opacity = restoredOpacity.toFixed(4);
+        lastSceneOpacity = restoredOpacity;
+        lastStudioUpdateAt = 0;
+        resetSession();
+      }
+    }
+
+    function prepareGpuStage() {
+      if (cancelled) return;
+      const stageStartedAt = performance.now();
+      canvas.dataset.gpuPrepareCount = String(Number(canvas.dataset.gpuPrepareCount ?? 0) + 1);
+      // The viewport may have changed while the CPU field was being prepared.
+      // Rebuild against the latest CSS geometry before binding any GL resource.
+      applyResize();
+      renderer = EyeParticleRenderer.create(canvas);
+      if (!renderer) return;
+      if (rendererLabelRef.current) rendererLabelRef.current.textContent = renderer.mode === "gpu" ? "gpu field" : "cpu fallback";
+      renderer.resize(canvas.width, canvas.height);
+      renderer.upload(interiorPoints, lidPoints, globePoints);
+      warmAllPipelines();
+      canvas.dataset.runtimeState = "ready-paused";
+      runtimeRef.current = { start, stop, resetSession, rebuild };
+      observer = new ResizeObserver(resize);
+      observer.observe(canvas);
+      window.addEventListener("pointermove", move, { passive: true });
+      document.addEventListener("visibilitychange", visibilityChanged);
+      canvas.addEventListener("webglcontextlost", contextLost);
+      canvas.addEventListener("webglcontextrestored", contextRestored);
+      canvas.dataset.gpuPrepareMs = (performance.now() - stageStartedAt).toFixed(2);
+      if (activeRef.current) start();
+    }
+
+    function prepareCpuStage() {
+      if (cancelled) return;
+      const stageStartedAt = performance.now();
+      canvas.dataset.cpuPrepareCount = String(Number(canvas.dataset.cpuPrepareCount ?? 0) + 1);
+      // Decode geography and build the deterministic object field separately
+      // from shader compilation/upload. StrictMode can cancel this task before
+      // either expensive stage begins.
+      getEarthGeography();
+      applyResize();
+      canvas.dataset.cpuPrepareMs = (performance.now() - stageStartedAt).toFixed(2);
+      cancelScheduledStage = scheduleIdleStage(prepareGpuStage, activeRef.current ? 0 : 600);
+    }
+
+    canvas.dataset.runtimeState = "preparing-cpu";
+    cancelScheduledStage = scheduleIdleStage(prepareCpuStage, activeRef.current ? 0 : 600);
     return () => {
-      observer.disconnect();
+      cancelled = true;
+      cancelScheduledStage();
+      runtimeRef.current = null;
+      observer?.disconnect();
       window.removeEventListener("pointermove", move);
       document.removeEventListener("visibilitychange", visibilityChanged);
-      cancelAnimationFrame(raf);
-      renderer.dispose();
+      canvas.removeEventListener("webglcontextlost", contextLost);
+      canvas.removeEventListener("webglcontextrestored", contextRestored);
+      window.clearTimeout(resizeTimer);
+      stop();
+      renderer?.dispose();
+      renderer = null;
     };
-  }, [detail, introCycle]);
+  }, []);
 
   function reset() {
     setDetail(1);
@@ -1304,7 +1539,7 @@ export default function ClosingEye({
     entranceScrubRef.current = 0;
     lastEntranceProgressRef.current = 0;
     setEntranceMode("auto");
-    setIntroCycle((value) => value + 1);
+    runtimeRef.current?.resetSession();
   }
 
   function replayEntrance() {
@@ -1314,7 +1549,7 @@ export default function ClosingEye({
     entranceScrubRef.current = 0;
     lastEntranceProgressRef.current = 0;
     setEntranceMode("auto");
-    setIntroCycle((value) => value + 1);
+    runtimeRef.current?.resetSession();
   }
 
   function scrubEntrance(progress: number) {

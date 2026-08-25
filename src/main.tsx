@@ -1,8 +1,10 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { startDisplayRefreshMonitor } from './performance/refreshRate'
 import './styles/global.css'
 
+startDisplayRefreshMonitor()
 const root = createRoot(document.getElementById('root')!)
 
 async function renderEntry() {

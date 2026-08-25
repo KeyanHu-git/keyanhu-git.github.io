@@ -62,12 +62,16 @@
 /* The eye carries the meaning; type closes the loop with three quiet exits. */
 .closing {
   position: absolute;
-  /* Use the exact eye geometry: cx = 34.5vw and the inner/right corner sits
-     46.8% of eyeW from it. Equal 1.5rem insets on both sides preserve the
-     strict midpoint between that corner and the page rail's left edge. */
+  /* The copy is centred in the real visual corridor: inner canthus -> rail
+     spine. Equal optical clearances preserve that midpoint while keeping the
+     lid bundle, bloom and active rail incision outside the copy's box. The
+     clearance is stable per viewport; it never follows per-frame eye motion. */
   --eye-right-corner: calc(34.5vw + min(27.144vw, 54.288vh));
-  left: calc(var(--eye-right-corner) + 1.5rem);
-  right: calc(clamp(1.25rem, 2vw, 2rem) + 10.5rem + 1.5rem);
+  --closing-optical-clearance: clamp(2.25rem, 4vw, 3rem);
+  --rail-right: clamp(1.25rem, 2vw, 2rem);
+  --rail-spine-inset: 2px;
+  left: calc(var(--eye-right-corner) + var(--closing-optical-clearance));
+  right: calc(var(--rail-right) + var(--rail-spine-inset) + var(--closing-optical-clearance));
   top: 46%;
   width: auto;
   transform: translateY(-50%);
@@ -164,6 +168,7 @@
 @media (max-width: 879px) {
   .closing {
     left: 9%;
+    right: auto;
     top: 65%;
     width: 80%;
     transform: none;

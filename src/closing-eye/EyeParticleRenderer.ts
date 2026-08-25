@@ -243,11 +243,23 @@ void main() {
   bool solarMode = mode > 1.5 && mode < 2.5;
   bool afterimageMode = mode > 2.5 && mode < 3.5;
   bool livingMode = mode > 3.5;
+  float coherentPhase = a_phase.z;
+  float exitMoveStart = 0.0;
+  float exitMove = 0.0;
+  float exitVisibility = 1.0;
+  float energyBloom = 0.0;
+  float energyCarrier = smootherStep((baseAlpha - 0.50) / 0.40)
+    * smootherStep((a_phase.z - 0.42) / 0.48);
+
+  // The entire 03 -> 04 entrance and living gaze use exitProgress = 0.
+  // This uniform-coherent branch avoids evaluating every dissolve topology
+  // six times per particle quad when its mathematical contribution is zero.
+  if (u_exitProgress > 0.0001) {
   float structuralAngle = lid
     ? atan(a_flow.x, a_flow.y)
     : atan(a_openPosition.y - u_center.y, a_openPosition.x - u_center.x);
   float structuralPhase = fract(structuralAngle / 6.2831853 + 1.0);
-  float coherentPhase = mix(structuralPhase, exitPhase, lid ? 0.12 : 0.28);
+  coherentPhase = mix(structuralPhase, exitPhase, lid ? 0.12 : 0.28);
   float anatomyOrder = lid
     ? (a_revealAt - 0.23) * 1.45 + a_blink.x * 0.52
     : layer < 1.5 ? 0.34 + coherentPhase * 0.16
@@ -263,8 +275,8 @@ void main() {
     : afterimageMode
       ? anatomyOrder * 0.20 + exitPhase * 0.04
       : anatomyOrder * 0.24 + exitPhase * 0.035;
-  float exitMoveStart = startBase + startSpread;
-  float exitMove = smootherStep((u_exitProgress - exitMoveStart) / max(0.001, 0.94 - exitMoveStart));
+  exitMoveStart = startBase + startSpread;
+  exitMove = smootherStep((u_exitProgress - exitMoveStart) / max(0.001, 0.94 - exitMoveStart));
   vec2 tissueTangent = lid
     ? direction
     : normalize(direction * 0.28 + vec2(-direction.y, direction.x) * 0.96);
@@ -305,14 +317,13 @@ void main() {
     : afterimageMode
       ? (lid ? 0.53 : 0.19) + anatomyOrder * 0.16
       : (lid ? 0.46 : 0.15) + anatomyOrder * 0.20;
-  float exitVisibility = 1.0 - smootherStep(
+  exitVisibility = 1.0 - smootherStep(
     (u_exitProgress - exitFadeStart) / max(0.001, 1.0 - exitFadeStart)
   );
-  float energyCarrier = smootherStep((baseAlpha - 0.50) / 0.40)
-    * smootherStep((a_phase.z - 0.42) / 0.48);
-  float energyBloom = baselineMode ? 0.0
+  energyBloom = baselineMode ? 0.0
     : sin(smootherStep((u_exitProgress - exitMoveStart) / 0.16) * 3.14159265)
       * (afterimageMode ? 0.10 : 0.16) * mix(0.18, 1.0, energyCarrier);
+  }
 
   float latentAmount = 1.0 - formation;
   vec2 latentOrbit = vec2(
@@ -357,12 +368,15 @@ void main() {
   v_alpha = min(1.0, baseAlpha * u_brightness * layerGain * twinkle * revealGain * blinkTension * flowLift * opticalGain) * exitVisibility * (1.0 + energyBloom * 0.42);
   vec3 warmMemory = vec3(217.0, 119.0, 87.0) / 255.0;
   vec3 coolMemory = vec3(112.0, 137.0, 255.0) / 255.0;
-  float chromaTravel = smootherStep((u_exitProgress - exitMoveStart) / max(0.001, 0.86 - exitMoveStart));
-  vec3 migrationColor = mix(warmMemory, coolMemory, smootherStep((coherentPhase - 0.20) / 0.68));
-  float colorAmount = baselineMode ? 0.0 : chromaTravel * (
-    afterimageMode ? 0.44 : livingMode ? 0.34 : solarMode ? 0.28 : 0.22
-  );
-  v_color = mix(a_color, migrationColor, colorAmount);
+  v_color = a_color;
+  if (u_exitProgress > 0.0001) {
+    float chromaTravel = smootherStep((u_exitProgress - exitMoveStart) / max(0.001, 0.86 - exitMoveStart));
+    vec3 migrationColor = mix(warmMemory, coolMemory, smootherStep((coherentPhase - 0.20) / 0.68));
+    float colorAmount = baselineMode ? 0.0 : chromaTravel * (
+      afterimageMode ? 0.44 : livingMode ? 0.34 : solarMode ? 0.28 : 0.22
+    );
+    v_color = mix(a_color, migrationColor, colorAmount);
+  }
 
   // Uniform geometric shrinking exposes the sampling lattice on a compact
   // display. Keep a deterministic minority of bright grains near full size,
@@ -695,15 +709,6 @@ function getUniforms(gl: WebGL2RenderingContext, program: WebGLProgram, names: s
   return Object.fromEntries(names.map((name) => [name, gl.getUniformLocation(program, name)])) as ProgramUniforms;
 }
 
-function cubicPoint(p0: { x: number; y: number }, p1: { x: number; y: number }, p2: { x: number; y: number }, p3: { x: number; y: number }, t: number) {
-  const mt = 1 - t;
-  const a = mt * mt * mt;
-  const b = 3 * mt * mt * t;
-  const c = 3 * mt * t * t;
-  const d = t * t * t;
-  return { x: p0.x * a + p1.x * b + p2.x * c + p3.x * d, y: p0.y * a + p1.y * b + p2.y * c + p3.y * d };
-}
-
 const DEFAULT_CORNEA_DEPTH = Math.sqrt(1 - Math.min(0.94, (-0.405 / 0.62) ** 2 + (0.54 / 0.88) ** 2));
 
 function writeCorneaBasis(frame: EyeRenderFrame, centerX: number, centerY: number, target: Float32Array) {
@@ -892,7 +897,10 @@ export class EyeParticleRenderer {
 
     gl.disable(gl.STENCIL_TEST);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    this.prepareParticleProgram(frame);
+    // All particle uniforms remain valid after the radial/Earth programs.
+    // Rebinding the program is sufficient; uploading the same ~20 uniforms
+    // twice per frame only adds driver traffic.
+    gl.useProgram(this.particleProgram);
     this.drawParticleGroup(this.lidPoints, 0);
     this.drawParticleGroup(this.lidStreaks, 1);
     gl.bindVertexArray(null);
@@ -1120,15 +1128,23 @@ export class EyeParticleRenderer {
     vertices[cursor++] = frame.centerY;
     for (let i = 0; i <= APERTURE_SAMPLES; i += 1) {
       const t = i / APERTURE_SAMPLES;
-      const point = cubicPoint(frame.eye.outer, frame.eye.upperC1, frame.eye.upperC2, frame.eye.inner, t);
-      vertices[cursor++] = point.x;
-      vertices[cursor++] = point.y;
+      const mt = 1 - t;
+      const a = mt * mt * mt;
+      const b = 3 * mt * mt * t;
+      const c = 3 * mt * t * t;
+      const d = t * t * t;
+      vertices[cursor++] = frame.eye.outer.x * a + frame.eye.upperC1.x * b + frame.eye.upperC2.x * c + frame.eye.inner.x * d;
+      vertices[cursor++] = frame.eye.outer.y * a + frame.eye.upperC1.y * b + frame.eye.upperC2.y * c + frame.eye.inner.y * d;
     }
     for (let i = APERTURE_SAMPLES; i >= 0; i -= 1) {
       const t = i / APERTURE_SAMPLES;
-      const point = cubicPoint(frame.eye.outer, frame.eye.lowerC2, frame.eye.lowerC1, frame.eye.inner, t);
-      vertices[cursor++] = point.x;
-      vertices[cursor++] = point.y;
+      const mt = 1 - t;
+      const a = mt * mt * mt;
+      const b = 3 * mt * mt * t;
+      const c = 3 * mt * t * t;
+      const d = t * t * t;
+      vertices[cursor++] = frame.eye.outer.x * a + frame.eye.lowerC2.x * b + frame.eye.lowerC1.x * c + frame.eye.inner.x * d;
+      vertices[cursor++] = frame.eye.outer.y * a + frame.eye.lowerC2.y * b + frame.eye.lowerC1.y * c + frame.eye.inner.y * d;
     }
     vertices[cursor++] = frame.eye.outer.x;
     vertices[cursor++] = frame.eye.outer.y;
@@ -1142,7 +1158,7 @@ export class EyeParticleRenderer {
     gl.uniform2f(this.apertureUniforms.u_resolution, frame.width, frame.height);
     gl.bindVertexArray(this.apertureVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.apertureBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices.subarray(0, cursor));
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices, 0, cursor);
     gl.drawArrays(gl.TRIANGLE_FAN, 0, cursor / 2);
   }
 }
