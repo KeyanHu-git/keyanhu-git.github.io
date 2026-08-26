@@ -26,7 +26,12 @@ import { applyParticleForces } from './forces'
 import { runInteractions } from './interactions'
 import { flapState, updateFlapPhase } from '../motion/flap'
 import { bodyPose, updateBodyPose } from '../motion/pose'
-import { butterflyTarget, type ButterflyContext, type ButterflyOut } from '../butterfly/target'
+import {
+  butterflyTarget,
+  prepareButterflyContext,
+  type ButterflyContext,
+  type ButterflyOut,
+} from '../butterfly/target'
 import { applyWingPattern, type PatternDrawAttrs } from '../butterfly/pattern'
 import { SPINE_HALF, FW_ROOT_Z, HW_ROOT_Z } from '../butterfly/constants'
 import { createWingWakeContext, sampleWingWake, type WingWakeSample } from './wingWake'
@@ -191,15 +196,12 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     yawRate: 0, pitch: 0,
     flapPhi: 0,
     W: 0, H: 0,
-    scatterEnabled: !debugFreeze
-  }
-  const introBfCtx: ButterflyContext = {
-    bx: 0, by: 0, bz: 0,
-    R: bodyPose.R,
-    yawRate: 0, pitch: 0,
-    flapPhi: 0,
-    W: 0, H: 0,
-    scatterEnabled: !debugFreeze
+    scatterEnabled: !debugFreeze,
+    projectionOriginX: 0,
+    projectionOriginY: 0,
+    projectionScaleX: 0,
+    projectionScaleY: 0,
+    perspectiveScale: 1,
   }
   const patternAttrs: PatternDrawAttrs = {
     r: 0, g: 0, b: 0, drawSize: 0, patternAlphaMul: 1
@@ -363,18 +365,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     bfCtx.W = viewport.W
     bfCtx.H = viewport.H
     bfCtx.scatterEnabled = !debugFreeze
-    introBfCtx.bx = bodyPose.x
-    introBfCtx.by = bodyPose.y
-    introBfCtx.bz = bodyPose.z
-    introBfCtx.R = bodyPose.R
-    introBfCtx.yawRate = bodyPose.yawRate
-    introBfCtx.pitch = bodyPose.pitch
-    introBfCtx.flapPhi = flapState.phi
-    introBfCtx.W = viewport.W
-    introBfCtx.H = viewport.H
-    introBfCtx.scatterEnabled = bfCtx.scatterEnabled
+    prepareButterflyContext(bfCtx)
     const wingWakeCtx = createWingWakeContext(bodyPose, flapState.phi, viewport.W, viewport.H)
-    const introButterflyHandoff = intro.active ? introProgress(intro.elapsed, 2.08, 0.82, 0) : 1
     const butterflyCx = wingWakeCtx.cx
     const butterflyCy = wingWakeCtx.cy
     const butterflyScale = wingWakeCtx.scale
@@ -760,22 +752,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         }
         hasAbsTarget = true
       } else if (isButterfly) {
-        if (intro.active) {
-          butterflyTarget(p, t, introBfCtx, wingFrame)
-          const introBx = wingFrame.x
-          const introBy = wingFrame.y
-          const introScale = wingFrame.scale
-          butterflyTarget(p, t, bfCtx, wingFrame)
-          const handoff = introButterflyHandoff
-          atx = introBx + (wingFrame.x - introBx) * handoff
-          aty = introBy + (wingFrame.y - introBy) * handoff
-          bfScale = introScale + (wingFrame.scale - introScale) * handoff
-        } else {
-          butterflyTarget(p, t, bfCtx, wingFrame)
-          atx = wingFrame.x
-          aty = wingFrame.y
-          bfScale = wingFrame.scale
-        }
+        // Intro and settled contexts are intentionally identical. The old
+        // handoff evaluated the same geometry twice and then interpolated a
+        // value with itself, doubling the butterfly's most expensive path
+        // during the exact opening sequence users reported as stuttering.
+        butterflyTarget(p, t, bfCtx, wingFrame)
+        atx = wingFrame.x
+        aty = wingFrame.y
+        bfScale = wingFrame.scale
 
         if (butterflyParticleUnravel > 0.001) {
           // As a region loses light it also loses its rigid wing binding.
