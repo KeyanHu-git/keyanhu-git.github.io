@@ -26,7 +26,12 @@ import { applyParticleForces } from './forces'
 import { runInteractions } from './interactions'
 import { flapState, updateFlapPhase } from '../motion/flap'
 import { bodyPose, updateBodyPose } from '../motion/pose'
-import { butterflyTarget, type ButterflyContext, type ButterflyOut } from '../butterfly/target'
+import {
+  butterflyTarget,
+  prepareButterflyContext,
+  type ButterflyContext,
+  type ButterflyOut,
+} from '../butterfly/target'
 import { applyWingPattern, type PatternDrawAttrs } from '../butterfly/pattern'
 import { SPINE_HALF, FW_ROOT_Z, HW_ROOT_Z } from '../butterfly/constants'
 import { createWingWakeContext, sampleWingWake, type WingWakeSample } from './wingWake'
@@ -38,6 +43,12 @@ import {
 } from '../../flow/finalSceneTiming'
 import { getMeasuredRefreshBudget } from '../../performance/refreshRate'
 import { runtimeFrameTelemetry } from '../../performance/runtimeTelemetry'
+import {
+  cadenceCorrectedFeedbackFade,
+  maximumSimulationCohorts,
+  simulationWorkBudget,
+} from '../../performance/framePolicy'
+import { WebGlGpuTimer } from '../../performance/webglGpuTimer'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -131,6 +142,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   const collectVisualTelemetry = import.meta.env.DEV
     && window.location.pathname.endsWith('/transition-lab')
     && !!telemetryCanvas
+  const gpuTimer = collectVisualTelemetry ? new WebGlGpuTimer(gl) : null
   let telemetryPrimed = false
   let telemetryLastAt = t0
   let timingReportedAt = t0
@@ -142,6 +154,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let lastCohortAdjustmentAt = t0
   let lastCohortChangeAt = t0
   let forceFullSimulation = true
+  let latestWorkBudgetMs = 0
+  let latestMaxCohorts = 1
   const telemetryStride = 127
   const telemetrySampleCount = Math.ceil(particles.length / telemetryStride)
   const telemetryPrevious = new Float32Array(telemetrySampleCount * 4)
@@ -182,15 +196,12 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     yawRate: 0, pitch: 0,
     flapPhi: 0,
     W: 0, H: 0,
-    scatterEnabled: !debugFreeze
-  }
-  const introBfCtx: ButterflyContext = {
-    bx: 0, by: 0, bz: 0,
-    R: bodyPose.R,
-    yawRate: 0, pitch: 0,
-    flapPhi: 0,
-    W: 0, H: 0,
-    scatterEnabled: !debugFreeze
+    scatterEnabled: !debugFreeze,
+    projectionOriginX: 0,
+    projectionOriginY: 0,
+    projectionScaleX: 0,
+    projectionScaleY: 0,
+    perspectiveScale: 1,
   }
   const patternAttrs: PatternDrawAttrs = {
     r: 0, g: 0, b: 0, drawSize: 0, patternAlphaMul: 1
@@ -216,7 +227,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       forceFullSimulation = true
     }
     const frameNow = rafNow
-    const timeScale = Math.max(0.25, Math.min(3, (frameNow - lastFrameAt) / referenceFrameMs))
+    const deliveredFrameMs = Math.max(0.5, Math.min(50, frameNow - lastFrameAt))
+    const timeScale = Math.max(0.25, Math.min(3, deliveredFrameMs / referenceFrameMs))
     lastFrameAt = frameNow
     const t = (frameNow - t0) / 1000
     const compactViewport = Math.min(viewport.W, viewport.H) < 600
@@ -353,18 +365,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     bfCtx.W = viewport.W
     bfCtx.H = viewport.H
     bfCtx.scatterEnabled = !debugFreeze
-    introBfCtx.bx = bodyPose.x
-    introBfCtx.by = bodyPose.y
-    introBfCtx.bz = bodyPose.z
-    introBfCtx.R = bodyPose.R
-    introBfCtx.yawRate = bodyPose.yawRate
-    introBfCtx.pitch = bodyPose.pitch
-    introBfCtx.flapPhi = flapState.phi
-    introBfCtx.W = viewport.W
-    introBfCtx.H = viewport.H
-    introBfCtx.scatterEnabled = bfCtx.scatterEnabled
+    prepareButterflyContext(bfCtx)
     const wingWakeCtx = createWingWakeContext(bodyPose, flapState.phi, viewport.W, viewport.H)
-    const introButterflyHandoff = intro.active ? introProgress(intro.elapsed, 2.08, 0.82, 0) : 1
     const butterflyCx = wingWakeCtx.cx
     const butterflyCy = wingWakeCtx.cy
     const butterflyScale = wingWakeCtx.scale
@@ -383,6 +385,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           Math.min(6, (frameNow - cohortLastUpdateAt[activeCohort]) / referenceFrameMs),
         )
     cohortLastUpdateAt[activeCohort] = frameNow
+    const observerInkDecay = Math.pow(0.982, simulationTimeScale)
     // Walk only the cohort that owns this presentation tick. The previous
     // implementation still visited all 35,424 objects and used modulo to
     // reject 1/2–3/4 of them; at 240–360 Hz that branch-only scan could cost
@@ -429,8 +432,17 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // and damping remain wall-clock invariant on 60–360 Hz displays.
       // Inline the tiny flow field to avoid allocating one [x, y] tuple per
       // particle per frame. The equations and values are unchanged.
-      const fx = Math.sin(p.y * 0.0035 + t * 0.4) - Math.cos(p.x * 0.0026 + t * 0.3) * 0.6
-      const fy = -Math.cos(p.x * 0.0035 + t * 0.35) + Math.sin(p.y * 0.0026 + t * 0.32) * 0.6
+      // A fully bound title has zero flow-field blend in applyParticleForces.
+      // Avoid four transcendental calls for the 55% title pool when their
+      // result is mathematically multiplied by zero. Butterfly and ambient
+      // material keep the exact authored field.
+      const needsFlowField = !isTitle || !cf || bindCur < 0.999
+      const fx = needsFlowField
+        ? Math.sin(p.y * 0.0035 + t * 0.4) - Math.cos(p.x * 0.0026 + t * 0.3) * 0.6
+        : 0
+      const fy = needsFlowField
+        ? -Math.cos(p.x * 0.0035 + t * 0.35) + Math.sin(p.y * 0.0026 + t * 0.32) * 0.6
+        : 0
       let observerWake = 0
       let observerSide = 0
       if (observerActive) {
@@ -438,17 +450,20 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         const relY = p.y - mouse.y
         const along = relX * observerUX + relY * observerUY
         const across = relX * observerNX + relY * observerNY
-        const alongGate = Math.exp(-Math.pow(
-          (along + observerWakeLength * 0.38) /
-            (observerWakeLength * 0.62),
-          2
-        ))
-        const acrossGate = Math.exp(-(across * across) / (2 * 42 * 42))
-        observerWake = alongGate * acrossGate
-        observerSide = Math.tanh(across / 15)
+        const alongUnit = (along + observerWakeLength * 0.38) /
+          (observerWakeLength * 0.62)
+        const acrossUnit = across / 59.39696961966999 // sqrt(2) * 42
+        // Past this envelope the wake is below the existing 0.012 visual
+        // threshold, so expensive exponentials cannot affect a drawn pixel.
+        if (Math.abs(alongUnit) < 3 && Math.abs(acrossUnit) < 3) {
+          const alongGate = Math.exp(-(alongUnit * alongUnit))
+          const acrossGate = Math.exp(-(acrossUnit * acrossUnit))
+          observerWake = alongGate * acrossGate
+          if (observerWake > 0.012) observerSide = Math.tanh(across / 15)
+        }
       }
       p.observerInk = Math.max(
-        p.observerInk * Math.pow(0.982, simulationTimeScale),
+        p.observerInk * observerInkDecay,
         observerWake
       )
 
@@ -737,22 +752,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         }
         hasAbsTarget = true
       } else if (isButterfly) {
-        if (intro.active) {
-          butterflyTarget(p, t, introBfCtx, wingFrame)
-          const introBx = wingFrame.x
-          const introBy = wingFrame.y
-          const introScale = wingFrame.scale
-          butterflyTarget(p, t, bfCtx, wingFrame)
-          const handoff = introButterflyHandoff
-          atx = introBx + (wingFrame.x - introBx) * handoff
-          aty = introBy + (wingFrame.y - introBy) * handoff
-          bfScale = introScale + (wingFrame.scale - introScale) * handoff
-        } else {
-          butterflyTarget(p, t, bfCtx, wingFrame)
-          atx = wingFrame.x
-          aty = wingFrame.y
-          bfScale = wingFrame.scale
-        }
+        // Intro and settled contexts are intentionally identical. The old
+        // handoff evaluated the same geometry twice and then interpolated a
+        // value with itself, doubling the butterfly's most expensive path
+        // during the exact opening sequence users reported as stuttering.
+        butterflyTarget(p, t, bfCtx, wingFrame)
+        atx = wingFrame.x
+        aty = wingFrame.y
+        bfScale = wingFrame.scale
 
         if (butterflyParticleUnravel > 0.001) {
           // As a region loses light it also loses its rigid wing binding.
@@ -1341,7 +1348,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // Reserve part of the delivered RAF interval for React, the eye layer
       // and compositor submission. The controller can recover back toward
       // one cohort on lighter machines or lower-refresh displays.
-      const deliveredFrameMs = timeScale * referenceFrameMs
       // The delivered interval can already contain missed display ticks. Use
       // the early lightweight probe when it found a faster native cadence so
       // the scheduler does not mistake 180 delivered fps for a 180 Hz panel
@@ -1350,13 +1356,21 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       const targetFrameMs = displayBudgetMs
         ? Math.min(deliveredFrameMs, displayBudgetMs)
         : deliveredFrameMs
-      const workBudgetMs = Math.max(1.45, Math.min(8.5, targetFrameMs * 0.62))
-      const rawDesired = Math.max(1, Math.min(4, Math.ceil(estimatedFullSimulationMs / workBudgetMs)))
+      const workBudgetMs = simulationWorkBudget(targetFrameMs)
+      const maxCohorts = maximumSimulationCohorts(targetFrameMs)
+      latestWorkBudgetMs = workBudgetMs
+      latestMaxCohorts = maxCohorts
+      const rawDesired = Math.max(1, Math.min(
+        maxCohorts,
+        Math.ceil(estimatedFullSimulationMs / workBudgetMs),
+      ))
       const canChange = frameNow - lastCohortChangeAt >= 1200
       const overloaded = estimatedFullSimulationMs > workBudgetMs * simulationCohorts * 1.10
       const comfortablyUnder = simulationCohorts > 1
         && estimatedFullSimulationMs < workBudgetMs * (simulationCohorts - 1) * 0.72
-      const desiredCohorts = canChange && overloaded
+      const desiredCohorts = simulationCohorts > maxCohorts
+        ? maxCohorts
+        : canChange && overloaded
         ? Math.max(simulationCohorts, rawDesired)
         : canChange && comfortablyUnder
           ? simulationCohorts - 1
@@ -1376,6 +1390,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     }
 
     // ===== DRAW INTO FBO_A =====
+    gpuTimer?.begin()
     gl.bindFramebuffer(gl.FRAMEBUFFER, viewport.fboA.fbo)
     gl.viewport(0, 0, viewport.pixW, viewport.pixH)
 
@@ -1405,12 +1420,16 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // pixels. Let trails clear a touch sooner so letters stay granular
     // instead of becoming white slabs; desktop material is unchanged.
     const compactFade = compactViewport ? 0.04 : 0
-    const fadeMul = debugFreeze
+    const baseFadeMul = debugFreeze
       ? 0
       : Math.max(0.40, 0.88 - inFlightFade - introFade - compactFade)
+    const fadeMul = debugFreeze
+      ? 0
+      : cadenceCorrectedFeedbackFade(baseFadeMul, deliveredFrameMs)
     gl.uniform1f(glState.uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gpuTimer?.end()
 
     // 2. draw particles on top, additively
     gl.useProgram(glState.progParticle)
@@ -1454,8 +1473,13 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       runtimeFrameTelemetry.main.sampledAt = frameNow
       runtimeFrameTelemetry.main.simulationMs = simulationFinishedAt - cpuFrameStartedAt
       runtimeFrameTelemetry.main.submitMs = cpuFrameFinishedAt - simulationFinishedAt
+      runtimeFrameTelemetry.main.gpuMs = gpuTimer?.latestMs ?? -1
       runtimeFrameTelemetry.main.frameCpuMs = cpuFrameFinishedAt - cpuFrameStartedAt
       runtimeFrameTelemetry.main.cohorts = simulationCohorts
+      runtimeFrameTelemetry.main.maxCohorts = latestMaxCohorts
+      runtimeFrameTelemetry.main.fullSimulationEstimateMs = estimatedFullSimulationMs
+      runtimeFrameTelemetry.main.workBudgetMs = latestWorkBudgetMs
+      runtimeFrameTelemetry.main.feedbackFade = fadeMul
     }
 
     if (collectVisualTelemetry && telemetryCanvas && frameNow - timingReportedAt >= 220) {
@@ -1524,6 +1548,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     },
     dispose() {
       running = false
+      gpuTimer?.dispose()
       if (raf) cancelAnimationFrame(raf)
       raf = 0
       titlePlanCompiler.dispose()

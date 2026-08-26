@@ -7,6 +7,8 @@
 import type { Particle, SourceKind } from '../core/types'
 import { COUNT, TITLE_FRAC, BUTTERFLY_FRAC } from '../core/constants'
 import { JUNCTION_N } from '../butterfly/constants'
+import { compileWingPattern } from '../butterfly/pattern'
+import { prepareButterflyGeometry } from '../butterfly/precompute'
 
 // Butterfly sub-pools, allocated in contiguous index ranges:
 //   [0,                          SPINE_N)                     — body spine
@@ -73,7 +75,7 @@ export function allocateParticles(W: number, H: number, count = COUNT): Particle
     const depth = src === 'noise' ? introDepth : 0
     const introVelocity = src === 'butterfly' ? 1.25 : 1.05
 
-    particles.push({
+    const particle: Particle = {
       x: introX,
       y: introY,
       vx: (Math.random() - 0.5) * introVelocity,
@@ -96,8 +98,23 @@ export function allocateParticles(W: number, H: number, count = COUNT): Particle
       bSide,
       bU: Math.random(),
       bV: Math.random() * 2 - 1,          // [-1, +1]
-      bWing
-    })
+      bWing,
+      bPatternColor: 0,
+      bPatternAlphaMul: 1,
+      bPatternSizeMul: 1,
+      bLocalX: 0,
+      bLocalY: 0,
+      bLocalZ: 0,
+      bRadial: 0,
+      bLag: 0,
+      bSag: 0,
+      bBend: 0,
+      bMotionPhase: 0,
+      bFlutterAmp: 0,
+    }
+    if (src === 'butterfly') prepareButterflyGeometry(particle)
+    if (isWingParticle) compileWingPattern(particle)
+    particles.push(particle)
   }
   return particles
 }

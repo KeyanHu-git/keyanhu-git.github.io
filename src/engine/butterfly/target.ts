@@ -34,6 +34,12 @@ export interface ButterflyContext {
   H: number
   /** Disable per-particle wing scatter (used in debug-freeze). */
   scatterEnabled: boolean
+  /** Per-frame projection cache. Prepared once, read by every particle. */
+  projectionOriginX: number
+  projectionOriginY: number
+  projectionScaleX: number
+  projectionScaleY: number
+  perspectiveScale: number
 }
 
 /** Scratch body-local position; reused across calls to avoid GC. */
@@ -76,6 +82,15 @@ export function butterflyPerspectiveScale(z: number, W: number, H: number): numb
   return Math.max(0.45, Math.min(maxScale, 1 / (1 + z * DEPTH_K)))
 }
 
+export function prepareButterflyContext(ctx: ButterflyContext) {
+  const projection = butterflyScreenProjection(ctx.W, ctx.H)
+  ctx.projectionOriginX = projection.originX
+  ctx.projectionOriginY = projection.originY
+  ctx.projectionScaleX = projection.scaleX
+  ctx.projectionScaleY = projection.scaleY
+  ctx.perspectiveScale = butterflyPerspectiveScale(ctx.bz, ctx.W, ctx.H)
+}
+
 /**
  * Butterfly target — body-local 3-D → world → perspective screen.
  *
@@ -116,8 +131,7 @@ export function butterflyTarget(
   // 2-D billboard at one depth. This kills the "conical body" artefact
   // and keeps wings reading as flat sheets identified by edge /
   // silhouette, not by thickness.
-  const s = butterflyPerspectiveScale(ctx.bz, ctx.W, ctx.H)
-  const projection = butterflyScreenProjection(ctx.W, ctx.H)
+  const s = ctx.perspectiveScale
 
   // Per-particle scatter only for wings (spine should stay crisp)
   let jx = 0, jy = 0
@@ -127,7 +141,7 @@ export function butterflyTarget(
     jy = Math.cos(t * 0.7 + phase * 1.3) * SCATTER_AMP * s
   }
 
-  out.x = projection.originX + worldX * projection.scaleX * s + jx
-  out.y = projection.originY - worldY * projection.scaleY * s + jy
+  out.x = ctx.projectionOriginX + worldX * ctx.projectionScaleX * s + jx
+  out.y = ctx.projectionOriginY - worldY * ctx.projectionScaleY * s + jy
   out.scale = s
 }

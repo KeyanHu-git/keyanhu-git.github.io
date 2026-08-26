@@ -112,6 +112,7 @@ export default function PerformanceBench({
             <span>eye submit max · {latest.eyeSubmitMaxMs.toFixed(2)} ms</span>
             <span>main CPU p95 / max · {latest.mainFrameCpuP95Ms.toFixed(2)} / {latest.mainFrameCpuMaxMs.toFixed(2)} ms</span>
             <span>main sim / submit max · {latest.mainSimulationMaxMs.toFixed(2)} / {latest.mainSubmitMaxMs.toFixed(2)} ms</span>
+            <span>main GPU p95 / max · {latest.mainGpuP95Ms.toFixed(2)} / {latest.mainGpuMaxMs.toFixed(2)} ms</span>
             <span>transport · {latest.transportPlan}</span>
           </footer>
         </>
