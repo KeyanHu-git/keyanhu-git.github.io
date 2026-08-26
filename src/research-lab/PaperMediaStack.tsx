@@ -412,10 +412,13 @@ export default function PaperMediaStack({
         <img
           className={styles.image}
           src={activeFrame.src}
+          srcSet={activeFrame.srcSet}
+          sizes="(max-width: 767px) min(78vw, 17rem), 21vw"
           alt={activeFrame.alt}
           style={imageStyle(activeFrame)}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
+          fetchPriority={eager ? 'high' : 'auto'}
           draggable={false}
         />
       </div>
@@ -428,10 +431,13 @@ export default function PaperMediaStack({
         <img
           className={styles.image}
           src={incomingFrame.src}
+          srcSet={incomingFrame.srcSet}
+          sizes="(max-width: 767px) min(78vw, 17rem), 21vw"
           alt=""
           style={imageStyle(incomingFrame)}
-          loading="eager"
+          loading={eager ? 'eager' : 'lazy'}
           decoding="async"
+          fetchPriority="low"
           draggable={false}
         />
       </div>

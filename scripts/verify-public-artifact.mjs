@@ -4,7 +4,7 @@ import { resolve, relative, sep } from 'node:path'
 const artifactRoot = resolve(process.cwd(), 'dist')
 const allowedPaths = [
   /^index\.html$/,
-  /^assets\/[A-Za-z0-9_.-]+\.(?:css|js|png)$/,
+  /^assets\/[A-Za-z0-9_.-]+\.(?:css|js|png|webp)$/,
 ]
 const textExtensions = /\.(?:css|html|js)$/i
 const forbiddenSourceHints = [

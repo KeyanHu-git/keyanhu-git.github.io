@@ -4,6 +4,7 @@ import {
   type PageId,
   type WorkEntry,
 } from '../content/pages'
+import { PAPER_MEDIA_ASSETS } from '../content/paperMediaAssets'
 
 export type ResearchLabPageId = Extract<PageId, 'multimodal' | 'earth-observation'>
 export type ResearchLabPage = PageDef & { id: ResearchLabPageId }
@@ -27,6 +28,7 @@ export const RESEARCH_LAB_PAGES: Record<ResearchLabPageId, ResearchLabPage> = {
 
 export type ResearchLabMediaFrame = {
   src: string
+  srcSet?: string
   alt: string
   label: string
   fit?: 'cover' | 'contain'
@@ -50,7 +52,7 @@ export type ResearchLabMediaFrame = {
 export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
   idgbr: [
     {
-      src: 'https://raw.githubusercontent.com/KeyanHu-git/IDGBR/main/images/overview_figure.png',
+      ...PAPER_MEDIA_ASSETS.idgbrOverview,
       alt: 'Comparison of diffusion-generated maps and discriminative predictions for remote-sensing segmentation.',
       label: 'Discriminative and generative comparison',
       fit: 'contain',
@@ -61,7 +63,7 @@ export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
       surface: 'paper',
     },
     {
-      src: 'https://raw.githubusercontent.com/KeyanHu-git/IDGBR/main/images/Model_architecture.png',
+      ...PAPER_MEDIA_ASSETS.idgbrArchitecture,
       alt: 'Detailed appendix architecture of IDGBR, including the two-stage data flow, denoising U-Net, conditional guidance network, and conditional guidance module.',
       label: 'Appendix model architecture',
       fit: 'contain',
@@ -74,7 +76,7 @@ export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
   ],
   pscnet: [
     {
-      src: 'https://arxiv.org/html/2510.10244/x2.png',
+      ...PAPER_MEDIA_ASSETS.pscnetWorkflow,
       alt: 'Overall framework and methodological workflow of PSCNet soil-moisture spatial downscaling.',
       label: 'Overall downscaling workflow',
       fit: 'contain',
@@ -86,7 +88,7 @@ export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
       tone: 'paper-on-dark',
     },
     {
-      src: 'https://arxiv.org/html/2510.10244/x7.png',
+      ...PAPER_MEDIA_ASSETS.pscnetTemporal,
       alt: 'Multi-year temporal soil-moisture dynamics across five Tibetan Plateau observation networks.',
       label: 'Temporal dynamics',
       fit: 'contain',
@@ -98,7 +100,7 @@ export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
       tone: 'paper-on-dark',
     },
     {
-      src: 'https://arxiv.org/html/2510.10244/x9.png',
+      ...PAPER_MEDIA_ASSETS.pscnetSpatial,
       alt: 'Corrected spatial soil-moisture downscaling comparison from the latest PSCNet manuscript.',
       label: 'Spatial downscaling results',
       fit: 'contain',
@@ -112,7 +114,7 @@ export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
   ],
   schanger: [
     {
-      src: 'https://arxiv.org/html/2503.20734/x7.png',
+      ...PAPER_MEDIA_ASSETS.schangerComparison,
       alt: 'Qualitative change-detection comparison on LEVIR-CD, including SChanger predictions.',
       label: 'Qualitative comparison',
       fit: 'contain',
@@ -122,7 +124,7 @@ export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
       background: '#050514',
     },
     {
-      src: 'https://arxiv.org/html/2503.20734/x6.png',
+      ...PAPER_MEDIA_ASSETS.schangerArchitecture,
       alt: 'Overall SChanger architecture with lightweight feature enhancement and spatial consistency attention modules.',
       label: 'SChanger architecture',
       fit: 'contain',
@@ -132,7 +134,7 @@ export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
       background: '#050514',
     },
     {
-      src: 'https://arxiv.org/html/2503.20734/x2.png',
+      ...PAPER_MEDIA_ASSETS.schangerModule,
       alt: 'Detailed SChanger module design for shared spatial attention, temporal fusion, and lightweight feature enhancement.',
       label: 'Module design',
       fit: 'contain',
