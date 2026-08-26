@@ -8,18 +8,7 @@
 .backdrop {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(ellipse at 50% 40%, #0c0c22 0%, #060616 60%, #030210 100%);
-}
-
-.backdrop::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image:
-    radial-gradient(circle at 30% 70%, rgba(217, 119, 87, 0.06), transparent 55%),
-    radial-gradient(circle at 70% 30%, rgba(167, 139, 255, 0.05), transparent 55%);
-  mix-blend-mode: screen;
+  background: var(--bg);
 }
 
 .canvas {

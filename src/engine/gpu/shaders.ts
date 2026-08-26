@@ -51,7 +51,11 @@ uniform float u_fade;
 varying vec2 v_uv;
 void main() {
   vec4 c = texture2D(u_prev, v_uv);
-  gl_FragColor = vec4(c.rgb * u_fade, 1.0);
+  // Optical black is the stable scene substrate. Fade emitted light relative
+  // to it instead of multiplying the substrate itself down to absolute black.
+  vec3 background = vec3(0.00784314, 0.00784314, 0.02745098);
+  vec3 faded = background + (c.rgb - background) * u_fade;
+  gl_FragColor = vec4(max(faded, background), 1.0);
 }
 `
 
