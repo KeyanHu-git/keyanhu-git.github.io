@@ -7,6 +7,8 @@
  * cannot drift apart.
  */
 
+import { PAPER_MEDIA_ASSETS } from './paperMediaAssets'
+
 export type PageId = 'home' | 'multimodal' | 'earth-observation' | 'about'
 
 export interface WorkEntry {
@@ -72,7 +74,7 @@ export const PAGES: PageDef[] = [
           { label: 'doi', href: 'https://doi.org/10.1109/TPAMI.2026.3654243' },
           { label: 'code', href: 'https://github.com/KeyanHu-git/IDGBR' },
         ],
-        image: 'https://raw.githubusercontent.com/KeyanHu-git/IDGBR/main/images/overview_figure.png',
+        image: PAPER_MEDIA_ASSETS.idgbrOverview.src,
         imageAlt: 'Comparison of diffusion-generated maps and discriminative predictions for remote-sensing segmentation.',
         imagePosition: '22% center',
       },
@@ -96,7 +98,7 @@ export const PAGES: PageDef[] = [
           { label: 'doi', href: 'https://doi.org/10.1016/j.jhydrol.2026.135854' },
           { label: 'code', href: 'https://github.com/KeyanHu-git/PSCNet' },
         ],
-        image: 'https://raw.githubusercontent.com/KeyanHu-git/PSCNet/main/Draw/orginal_darw.png',
+        image: PAPER_MEDIA_ASSETS.pscnetSpatial.src,
         imageAlt: 'Spatial soil-moisture reconstruction comparisons across the Tibetan Plateau.',
         imagePosition: 'center center',
       },
@@ -110,7 +112,7 @@ export const PAGES: PageDef[] = [
         links: [
           { label: 'doi', href: 'https://doi.org/10.1109/JSTARS.2025.3555849' },
         ],
-        image: 'https://arxiv.org/html/2503.20734/x7.png',
+        image: PAPER_MEDIA_ASSETS.schangerComparison.src,
         imageAlt: 'Qualitative change-detection results comparing SChanger with prior methods.',
         imagePosition: 'center center',
       },
