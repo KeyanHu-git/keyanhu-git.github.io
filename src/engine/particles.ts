@@ -46,8 +46,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   }) as WebGLRenderingContext | null
 
   if (!gl) {
-    canvas.style.background =
-      'radial-gradient(ellipse at 50% 35%, #0c0c22 0%, #060616 55%, #030210 100%)'
+    canvas.style.background = '#020207'
     return {
       setStage() {},
       prepareTransition() { return false },
@@ -126,7 +125,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     for (const f of [viewport.fboA, viewport.fboB]) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo)
       if (debugFreeze) gl.clearColor(0, 0, 0, 1)
-      else gl.clearColor(5 / 255, 6 / 255, 18 / 255, 1)
+      else gl.clearColor(2 / 255, 2 / 255, 7 / 255, 1)
       gl.clear(gl.COLOR_BUFFER_BIT)
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
