@@ -43,6 +43,7 @@ import {
   maximumSimulationCohorts,
   simulationWorkBudget,
 } from '../../performance/framePolicy'
+import { WebGlGpuTimer } from '../../performance/webglGpuTimer'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -136,6 +137,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   const collectVisualTelemetry = import.meta.env.DEV
     && window.location.pathname.endsWith('/transition-lab')
     && !!telemetryCanvas
+  const gpuTimer = collectVisualTelemetry ? new WebGlGpuTimer(gl) : null
   let telemetryPrimed = false
   let telemetryLastAt = t0
   let timingReportedAt = t0
@@ -147,6 +149,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let lastCohortAdjustmentAt = t0
   let lastCohortChangeAt = t0
   let forceFullSimulation = true
+  let latestWorkBudgetMs = 0
+  let latestMaxCohorts = 1
   const telemetryStride = 127
   const telemetrySampleCount = Math.ceil(particles.length / telemetryStride)
   const telemetryPrevious = new Float32Array(telemetrySampleCount * 4)
@@ -1370,6 +1374,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         : deliveredFrameMs
       const workBudgetMs = simulationWorkBudget(targetFrameMs)
       const maxCohorts = maximumSimulationCohorts(targetFrameMs)
+      latestWorkBudgetMs = workBudgetMs
+      latestMaxCohorts = maxCohorts
       const rawDesired = Math.max(1, Math.min(
         maxCohorts,
         Math.ceil(estimatedFullSimulationMs / workBudgetMs),
@@ -1378,7 +1384,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       const overloaded = estimatedFullSimulationMs > workBudgetMs * simulationCohorts * 1.10
       const comfortablyUnder = simulationCohorts > 1
         && estimatedFullSimulationMs < workBudgetMs * (simulationCohorts - 1) * 0.72
-      const desiredCohorts = canChange && overloaded
+      const desiredCohorts = simulationCohorts > maxCohorts
+        ? maxCohorts
+        : canChange && overloaded
         ? Math.max(simulationCohorts, rawDesired)
         : canChange && comfortablyUnder
           ? simulationCohorts - 1
@@ -1398,6 +1406,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     }
 
     // ===== DRAW INTO FBO_A =====
+    gpuTimer?.begin()
     gl.bindFramebuffer(gl.FRAMEBUFFER, viewport.fboA.fbo)
     gl.viewport(0, 0, viewport.pixW, viewport.pixH)
 
@@ -1436,6 +1445,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     gl.uniform1f(glState.uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gpuTimer?.end()
 
     // 2. draw particles on top, additively
     gl.useProgram(glState.progParticle)
@@ -1479,8 +1489,13 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       runtimeFrameTelemetry.main.sampledAt = frameNow
       runtimeFrameTelemetry.main.simulationMs = simulationFinishedAt - cpuFrameStartedAt
       runtimeFrameTelemetry.main.submitMs = cpuFrameFinishedAt - simulationFinishedAt
+      runtimeFrameTelemetry.main.gpuMs = gpuTimer?.latestMs ?? -1
       runtimeFrameTelemetry.main.frameCpuMs = cpuFrameFinishedAt - cpuFrameStartedAt
       runtimeFrameTelemetry.main.cohorts = simulationCohorts
+      runtimeFrameTelemetry.main.maxCohorts = latestMaxCohorts
+      runtimeFrameTelemetry.main.fullSimulationEstimateMs = estimatedFullSimulationMs
+      runtimeFrameTelemetry.main.workBudgetMs = latestWorkBudgetMs
+      runtimeFrameTelemetry.main.feedbackFade = fadeMul
     }
 
     if (collectVisualTelemetry && telemetryCanvas && frameNow - timingReportedAt >= 220) {
@@ -1549,6 +1564,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     },
     dispose() {
       running = false
+      gpuTimer?.dispose()
       if (raf) cancelAnimationFrame(raf)
       raf = 0
       titlePlanCompiler.dispose()

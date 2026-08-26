@@ -238,6 +238,9 @@ export default function TransitionLab() {
       mainFrameCpuMs: mainFresh ? runtimeFrameTelemetry.main.frameCpuMs : null,
       mainSimulationMs: mainFresh ? runtimeFrameTelemetry.main.simulationMs : null,
       mainSubmitMs: mainFresh ? runtimeFrameTelemetry.main.submitMs : null,
+      mainGpuMs: mainFresh && runtimeFrameTelemetry.main.gpuMs >= 0
+        ? runtimeFrameTelemetry.main.gpuMs
+        : null,
       simulationCohorts: mainFresh ? runtimeFrameTelemetry.main.cohorts : null,
       motionEnergy: Number.isFinite(motionEnergy) ? motionEnergy : null,
       alphaMass: Number.isFinite(alphaMass) ? alphaMass : null,

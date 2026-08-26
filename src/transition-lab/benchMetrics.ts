@@ -29,6 +29,7 @@ export type FrameSample = {
   mainFrameCpuMs: number | null
   mainSimulationMs: number | null
   mainSubmitMs: number | null
+  mainGpuMs: number | null
   simulationCohorts: number | null
   motionEnergy: number | null
   alphaMass: number | null
@@ -80,6 +81,8 @@ export type RunReport = {
   mainFrameCpuMaxMs: number
   mainSimulationMaxMs: number
   mainSubmitMaxMs: number
+  mainGpuP95Ms: number
+  mainGpuMaxMs: number
   transportPlan: string
   continuitySpikeCount: number
   maxContinuityZ: number
@@ -336,6 +339,8 @@ export function summarizeRun({
     mainFrameCpuMaxMs: Math.max(0, ...annotatedFrames.map((frame) => frame.mainFrameCpuMs ?? 0)),
     mainSimulationMaxMs: Math.max(0, ...annotatedFrames.map((frame) => frame.mainSimulationMs ?? 0)),
     mainSubmitMaxMs: Math.max(0, ...annotatedFrames.map((frame) => frame.mainSubmitMs ?? 0)),
+    mainGpuP95Ms: percentile(annotatedFrames.map((frame) => frame.mainGpuMs ?? 0), 0.95),
+    mainGpuMaxMs: Math.max(0, ...annotatedFrames.map((frame) => frame.mainGpuMs ?? 0)),
     transportPlan: transportPlan ?? 'unknown',
     continuitySpikeCount: continuity.spikeCount,
     maxContinuityZ: continuity.maxZ,
