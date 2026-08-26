@@ -38,6 +38,11 @@ import {
 } from '../../flow/finalSceneTiming'
 import { getMeasuredRefreshBudget } from '../../performance/refreshRate'
 import { runtimeFrameTelemetry } from '../../performance/runtimeTelemetry'
+import {
+  cadenceCorrectedFeedbackFade,
+  maximumSimulationCohorts,
+  simulationWorkBudget,
+} from '../../performance/framePolicy'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -216,7 +221,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       forceFullSimulation = true
     }
     const frameNow = rafNow
-    const timeScale = Math.max(0.25, Math.min(3, (frameNow - lastFrameAt) / referenceFrameMs))
+    const deliveredFrameMs = Math.max(0.5, Math.min(50, frameNow - lastFrameAt))
+    const timeScale = Math.max(0.25, Math.min(3, deliveredFrameMs / referenceFrameMs))
     lastFrameAt = frameNow
     const t = (frameNow - t0) / 1000
     const compactViewport = Math.min(viewport.W, viewport.H) < 600
@@ -383,6 +389,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           Math.min(6, (frameNow - cohortLastUpdateAt[activeCohort]) / referenceFrameMs),
         )
     cohortLastUpdateAt[activeCohort] = frameNow
+    const observerInkDecay = Math.pow(0.982, simulationTimeScale)
     // Walk only the cohort that owns this presentation tick. The previous
     // implementation still visited all 35,424 objects and used modulo to
     // reject 1/2–3/4 of them; at 240–360 Hz that branch-only scan could cost
@@ -429,8 +436,17 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // and damping remain wall-clock invariant on 60–360 Hz displays.
       // Inline the tiny flow field to avoid allocating one [x, y] tuple per
       // particle per frame. The equations and values are unchanged.
-      const fx = Math.sin(p.y * 0.0035 + t * 0.4) - Math.cos(p.x * 0.0026 + t * 0.3) * 0.6
-      const fy = -Math.cos(p.x * 0.0035 + t * 0.35) + Math.sin(p.y * 0.0026 + t * 0.32) * 0.6
+      // A fully bound title has zero flow-field blend in applyParticleForces.
+      // Avoid four transcendental calls for the 55% title pool when their
+      // result is mathematically multiplied by zero. Butterfly and ambient
+      // material keep the exact authored field.
+      const needsFlowField = !isTitle || !cf || bindCur < 0.999
+      const fx = needsFlowField
+        ? Math.sin(p.y * 0.0035 + t * 0.4) - Math.cos(p.x * 0.0026 + t * 0.3) * 0.6
+        : 0
+      const fy = needsFlowField
+        ? -Math.cos(p.x * 0.0035 + t * 0.35) + Math.sin(p.y * 0.0026 + t * 0.32) * 0.6
+        : 0
       let observerWake = 0
       let observerSide = 0
       if (observerActive) {
@@ -438,17 +454,20 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         const relY = p.y - mouse.y
         const along = relX * observerUX + relY * observerUY
         const across = relX * observerNX + relY * observerNY
-        const alongGate = Math.exp(-Math.pow(
-          (along + observerWakeLength * 0.38) /
-            (observerWakeLength * 0.62),
-          2
-        ))
-        const acrossGate = Math.exp(-(across * across) / (2 * 42 * 42))
-        observerWake = alongGate * acrossGate
-        observerSide = Math.tanh(across / 15)
+        const alongUnit = (along + observerWakeLength * 0.38) /
+          (observerWakeLength * 0.62)
+        const acrossUnit = across / 59.39696961966999 // sqrt(2) * 42
+        // Past this envelope the wake is below the existing 0.012 visual
+        // threshold, so expensive exponentials cannot affect a drawn pixel.
+        if (Math.abs(alongUnit) < 3 && Math.abs(acrossUnit) < 3) {
+          const alongGate = Math.exp(-(alongUnit * alongUnit))
+          const acrossGate = Math.exp(-(acrossUnit * acrossUnit))
+          observerWake = alongGate * acrossGate
+          if (observerWake > 0.012) observerSide = Math.tanh(across / 15)
+        }
       }
       p.observerInk = Math.max(
-        p.observerInk * Math.pow(0.982, simulationTimeScale),
+        p.observerInk * observerInkDecay,
         observerWake
       )
 
@@ -1341,7 +1360,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // Reserve part of the delivered RAF interval for React, the eye layer
       // and compositor submission. The controller can recover back toward
       // one cohort on lighter machines or lower-refresh displays.
-      const deliveredFrameMs = timeScale * referenceFrameMs
       // The delivered interval can already contain missed display ticks. Use
       // the early lightweight probe when it found a faster native cadence so
       // the scheduler does not mistake 180 delivered fps for a 180 Hz panel
@@ -1350,8 +1368,12 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       const targetFrameMs = displayBudgetMs
         ? Math.min(deliveredFrameMs, displayBudgetMs)
         : deliveredFrameMs
-      const workBudgetMs = Math.max(1.45, Math.min(8.5, targetFrameMs * 0.62))
-      const rawDesired = Math.max(1, Math.min(4, Math.ceil(estimatedFullSimulationMs / workBudgetMs)))
+      const workBudgetMs = simulationWorkBudget(targetFrameMs)
+      const maxCohorts = maximumSimulationCohorts(targetFrameMs)
+      const rawDesired = Math.max(1, Math.min(
+        maxCohorts,
+        Math.ceil(estimatedFullSimulationMs / workBudgetMs),
+      ))
       const canChange = frameNow - lastCohortChangeAt >= 1200
       const overloaded = estimatedFullSimulationMs > workBudgetMs * simulationCohorts * 1.10
       const comfortablyUnder = simulationCohorts > 1
@@ -1405,9 +1427,12 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     // pixels. Let trails clear a touch sooner so letters stay granular
     // instead of becoming white slabs; desktop material is unchanged.
     const compactFade = compactViewport ? 0.04 : 0
-    const fadeMul = debugFreeze
+    const baseFadeMul = debugFreeze
       ? 0
       : Math.max(0.40, 0.88 - inFlightFade - introFade - compactFade)
+    const fadeMul = debugFreeze
+      ? 0
+      : cadenceCorrectedFeedbackFade(baseFadeMul, deliveredFrameMs)
     gl.uniform1f(glState.uFade, fadeMul)
     gl.disable(gl.BLEND)
     gl.drawArrays(gl.TRIANGLES, 0, 3)

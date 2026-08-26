@@ -10,6 +10,14 @@
 
 import type { Particle } from '../core/types'
 
+const FORE_SLOPES = [-0.85, -0.55, -0.25, 0.05] as const
+const HIND_SLOPES = [0.20, 0.50, 0.75, 0.95] as const
+const APEX_PATCHES = [
+  [0.88, 0.78, 0.05, 0],
+  [0.92, 0.55, 0.04, 1],
+  [0.84, 0.92, 0.04, 0],
+] as const
+
 export interface PatternDrawAttrs {
   r: number
   g: number
@@ -33,8 +41,6 @@ export function applyWingPattern(
   const dark = palette[2]              // darkest rust [196,98,74]
   const oran = palette[1]              // bright orange
   const cream = palette[6]
-  const FORE_SLOPES = [-0.85, -0.55, -0.25, 0.05]
-  const HIND_SLOPES = [ 0.20,  0.50,  0.75, 0.95 ]
   const slopes = p.bWing === 0 ? FORE_SLOPES : HIND_SLOPES
   // Distance from particle (bU, bV) to nearest vein line through origin
   // with slope = dBV/dBU. Line: bV - slope*bU = 0 → distance =
@@ -84,11 +90,6 @@ export function applyWingPattern(
     // (chord swap: outer chord edge is now bV ≈ +1).
     if (p.bWing === 0 && p.bV > 0.40 && p.bU > 0.82) {
       // 3 centres in (bU, bV) parameter space inside black apex.
-      const APEX_PATCHES: [number, number, number, number][] = [
-        [0.88, 0.78, 0.05, 0],  // bU, bV, radius, colourIdx (0=oran,1=cream)
-        [0.92, 0.55, 0.04, 1],
-        [0.84, 0.92, 0.04, 0],
-      ]
       for (let ai = 0; ai < APEX_PATCHES.length; ai++) {
         const ap = APEX_PATCHES[ai]
         const du = p.bU - ap[0]
