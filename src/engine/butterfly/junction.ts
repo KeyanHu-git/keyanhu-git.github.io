@@ -21,12 +21,18 @@ import { SPINE_RAD, JUNCTION_SIGMA_Z, JUNCTION_RAD_MAX } from './constants'
 export function evaluateJunction(
   p: Particle, _t: number, out: { x: number; y: number; z: number }
 ) {
+  out.x = p.bLocalX
+  out.y = p.bLocalY
+  out.z = p.bLocalZ
+}
+
+export function prepareJunctionParticle(p: Particle) {
   const center = p.bSide > 0 ? FOREWING_ROOT_Z : HINDWING_ROOT_Z
   // Box-Muller-ish gaussian z offset. p.bU ∈ [0,1]; clamp away from 0
   // to avoid log(0). cos(2π·hueSeed) gives the second uniform.
   const u1 = Math.max(1e-4, p.bU)
   const g  = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * p.hueSeed)
-  const lz = center + g * JUNCTION_SIGMA_Z
+  p.bLocalZ = center + g * JUNCTION_SIGMA_Z
 
   // Radial spray: r ∈ [SPINE_RAD, JUNCTION_RAD_MAX] with u² for inner-bias.
   const u = p.bV
@@ -35,7 +41,6 @@ export function evaluateJunction(
   // Azimuth: full 2π circle. hueSeed already used for gaussian phase;
   // use a decorrelating multiplier so colour band ≠ azimuth band.
   const theta = p.hueSeed * Math.PI * 2 * 1.7 + (p.bSide > 0 ? 0 : Math.PI * 0.5)
-  out.x = r * Math.cos(theta)
-  out.y = r * Math.sin(theta)
-  out.z = lz
+  p.bLocalX = r * Math.cos(theta)
+  p.bLocalY = r * Math.sin(theta)
 }

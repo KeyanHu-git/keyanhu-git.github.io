@@ -8,6 +8,7 @@ import type { Particle, SourceKind } from '../core/types'
 import { COUNT, TITLE_FRAC, BUTTERFLY_FRAC } from '../core/constants'
 import { JUNCTION_N } from '../butterfly/constants'
 import { compileWingPattern } from '../butterfly/pattern'
+import { prepareButterflyGeometry } from '../butterfly/precompute'
 
 // Butterfly sub-pools, allocated in contiguous index ranges:
 //   [0,                          SPINE_N)                     — body spine
@@ -101,7 +102,17 @@ export function allocateParticles(W: number, H: number, count = COUNT): Particle
       bPatternColor: 0,
       bPatternAlphaMul: 1,
       bPatternSizeMul: 1,
+      bLocalX: 0,
+      bLocalY: 0,
+      bLocalZ: 0,
+      bRadial: 0,
+      bLag: 0,
+      bSag: 0,
+      bBend: 0,
+      bMotionPhase: 0,
+      bFlutterAmp: 0,
     }
+    if (src === 'butterfly') prepareButterflyGeometry(particle)
     if (isWingParticle) compileWingPattern(particle)
     particles.push(particle)
   }

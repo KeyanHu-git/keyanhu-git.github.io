@@ -19,16 +19,20 @@ export function evaluateWing(
   p: Particle, t: number, ctx: ButterflyContext,
   out: { x: number; y: number; z: number }
 ) {
-  // Radial phase lag: tip lags root → compliant-membrane read.
-  // Uses the integrated phase φ directly so the lag is in radians,
-  // scaling automatically with whatever the current flap rate is.
-  const lag = PHI_LAG_MAX * Math.pow(p.bU, 1.5)
-  const phiLagged = ctx.flapPhi - lag
+  const phiLagged = ctx.flapPhi - p.bLag
   const flapLagged = Math.sin(phiLagged)
   const θflap = FLAP_BASE + FLAP_AMP * flapLagged
 
   const dirX = p.bSide * Math.sin(θflap)
   const dirY = Math.cos(θflap)
+
+  out.x = dirX * p.bRadial
+  out.y = dirY * p.bRadial - p.bSag
+  out.z = p.bLocalZ + Math.sin(t * FLUT_FREQ + p.bMotionPhase) * p.bFlutterAmp
+}
+
+export function prepareWingParticle(p: Particle) {
+  p.bLag = PHI_LAG_MAX * Math.pow(p.bU, 1.5)
 
   // Four-wing anatomy: each side has an independent forewing (bWing=0)
   // and hindwing (bWing=1) with its own root z offset, span, and chord
@@ -94,8 +98,7 @@ export function evaluateWing(
   const outerMix = Math.max(0, p.bU - 0.75) / 0.25
   const lateralScale = 1 - outerMix * (1 - chordCoeff) * 0.22
 
-  let lx = dirX * p.bU * span * lateralScale
-  let ly = dirY * p.bU * span * lateralScale
+  p.bRadial = p.bU * span * lateralScale
 
   // Forward sweep: wing tip rakes slightly ahead of / behind root.
   // Convention: +z is the head direction (matches antenna code).
@@ -110,20 +113,16 @@ export function evaluateWing(
   const chordSpread = p.bWing === 0
     ? (p.bV * 0.50 + 0.25) * chordEff
     : (p.bV * 0.50 - 0.22) * chordEff
-  let lz = rootZ + rake + chordSpread + lzOffset
+  p.bLocalZ = rootZ + rake + chordSpread + lzOffset
 
   // Trailing-edge sag — wing droops more toward its chord extremes
   // (high |bV|) and proportional to radial distance from root.
   const aV = Math.abs(p.bV)
-  const sag = SAG_AMP * p.bU * p.bU * (aV * aV * (3 - 2 * aV))
-  ly -= sag
+  p.bSag = SAG_AMP * p.bU * p.bU * (aV * aV * (3 - 2 * aV))
 
   // Secondary flutter — higher-frequency small-amplitude ripple in
   // chord direction, per-particle phase via hueSeed → kills the
   // perfectly synchronised sheet look.
-  lz += Math.sin(t * FLUT_FREQ + p.hueSeed * 7.3) * FLUT_AMP * p.bU
-
-  out.x = lx
-  out.y = ly
-  out.z = lz
+  p.bMotionPhase = p.hueSeed * 7.3
+  p.bFlutterAmp = FLUT_AMP * p.bU
 }

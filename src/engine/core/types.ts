@@ -74,6 +74,16 @@ export interface Particle {
   bPatternColor: 0 | 1 | 2 | 3
   bPatternAlphaMul: number
   bPatternSizeMul: number
+  /** Precompiled body-local butterfly geometry. */
+  bLocalX: number
+  bLocalY: number
+  bLocalZ: number
+  bRadial: number
+  bLag: number
+  bSag: number
+  bBend: number
+  bMotionPhase: number
+  bFlutterAmp: number
 }
 
 export interface ParticleStage {
