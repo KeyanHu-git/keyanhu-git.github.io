@@ -70,6 +70,10 @@ export interface Particle {
   /** Wing only: 0 = forewing (front, triangular, sub-falcate apex),
    *             1 = hindwing (rear, rounded fan). Unused for other kinds. */
   bWing: 0 | 1
+  /** Precompiled, immutable wing-pattern material. */
+  bPatternColor: 0 | 1 | 2 | 3
+  bPatternAlphaMul: number
+  bPatternSizeMul: number
 }
 
 export interface ParticleStage {
