@@ -71,7 +71,7 @@ export const PAGES: PageDef[] = [
         venue: 'Preprint',
         role: 'first author',
         links: [
-          { label: 'github', href: 'https://github.com/KeyanHu-git/LTP-BIT' },
+          { label: 'code', href: 'https://github.com/KeyanHu-git/LTP-BIT' },
           { label: 'project', href: 'https://ltp-bit.phycheor.chatgpt.site' },
         ],
         image: PAPER_MEDIA_ASSETS.ltpbitMechanism.src,
