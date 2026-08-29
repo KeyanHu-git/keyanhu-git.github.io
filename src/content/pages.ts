@@ -69,7 +69,7 @@ export const PAGES: PageDef[] = [
         published: '2026-08',
         authors: ['Keyan Hu', 'Mingtao Wang', 'Ziyu Zhou', 'Tiandong Shi', 'Haifeng Li', 'Ji Qi', 'Chao Tao'],
         venue: 'Preprint',
-        role: 'co-first author',
+        role: 'first author',
         links: [
           { label: 'github', href: 'https://github.com/KeyanHu-git/LTP-BIT' },
           { label: 'project', href: 'https://ltp-bit.phycheor.chatgpt.site' },
