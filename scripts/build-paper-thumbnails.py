@@ -7,7 +7,10 @@ serves phones, while 960w keeps desktop cards crisp at high device DPR.
 """
 
 from io import BytesIO
+from http.client import IncompleteRead
 from pathlib import Path
+from time import sleep
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from PIL import Image
@@ -18,6 +21,8 @@ OUTPUT = ROOT / "src" / "assets" / "papers"
 WIDTHS = (480, 960)
 
 SOURCES = {
+    "ltpbit-cover": "https://ltp-bit.phycheor.chatgpt.site/og-dark.png",
+    "ltpbit-concept": "https://ltp-bit.phycheor.chatgpt.site/main-concept.png",
     "idgbr-overview": "https://raw.githubusercontent.com/KeyanHu-git/IDGBR/main/images/overview_figure.png",
     "idgbr-architecture": "https://raw.githubusercontent.com/KeyanHu-git/IDGBR/main/images/Model_architecture.png",
     "pscnet-workflow": "https://arxiv.org/html/2510.10244/x2.png",
@@ -30,9 +35,18 @@ SOURCES = {
 
 
 def download(url: str) -> bytes:
-    request = Request(url, headers={"User-Agent": "KeyanHu-site-assets/1.0"})
-    with urlopen(request, timeout=60) as response:
-        return response.read()
+    last_error: Exception | None = None
+    for attempt in range(3):
+        request = Request(url, headers={"User-Agent": "KeyanHu-site-assets/1.0"})
+        try:
+            with urlopen(request, timeout=60) as response:
+                return response.read()
+        except (IncompleteRead, TimeoutError, URLError) as error:
+            last_error = error
+            if attempt < 2:
+                sleep(attempt + 1)
+    assert last_error is not None
+    raise last_error
 
 
 def encode(source: Image.Image, name: str, width: int) -> tuple[Path, tuple[int, int]]:

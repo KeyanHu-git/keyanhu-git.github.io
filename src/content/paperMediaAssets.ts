@@ -14,6 +14,10 @@ import schangerArchitecture480 from '../assets/papers/schanger-architecture-480.
 import schangerArchitecture960 from '../assets/papers/schanger-architecture-960.webp'
 import schangerModule480 from '../assets/papers/schanger-module-480.webp'
 import schangerModule960 from '../assets/papers/schanger-module-960.webp'
+import ltpbitCover480 from '../assets/papers/ltpbit-cover-480.webp'
+import ltpbitCover960 from '../assets/papers/ltpbit-cover-960.webp'
+import ltpbitConcept480 from '../assets/papers/ltpbit-concept-480.webp'
+import ltpbitConcept960 from '../assets/papers/ltpbit-concept-960.webp'
 
 export type ResponsivePaperMedia = {
   src: string
@@ -25,6 +29,8 @@ function responsive(small: string, large: string): ResponsivePaperMedia {
 }
 
 export const PAPER_MEDIA_ASSETS = {
+  ltpbitCover: responsive(ltpbitCover480, ltpbitCover960),
+  ltpbitConcept: responsive(ltpbitConcept480, ltpbitConcept960),
   idgbrOverview: responsive(idgbrOverview480, idgbrOverview960),
   idgbrArchitecture: responsive(idgbrArchitecture480, idgbrArchitecture960),
   pscnetWorkflow: responsive(pscnetWorkflow480, pscnetWorkflow960),

@@ -50,6 +50,29 @@ export type ResearchLabMediaFrame = {
  * same media behavior and cannot drift after a lab iteration is promoted.
  */
 export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
+  ltpbit: [
+    {
+      ...PAPER_MEDIA_ASSETS.ltpbitCover,
+      alt: 'LTP-BIT project cover illustrating SAR-to-RGB cross-modal image translation.',
+      label: 'Project overview',
+      fit: 'contain',
+      position: 'center center',
+      background: '#0b0d0d',
+      tone: 'natural',
+      surface: 'field',
+    },
+    {
+      ...PAPER_MEDIA_ASSETS.ltpbitConcept,
+      alt: 'Conceptual comparison between coupled learning and the two-stage LTP-BIT target-prior training paradigm.',
+      label: 'Target-prior learning paradigm',
+      fit: 'contain',
+      position: 'center center',
+      scale: 0.98,
+      background: '#f7f6f2',
+      tone: 'natural',
+      surface: 'paper',
+    },
+  ],
   idgbr: [
     {
       ...PAPER_MEDIA_ASSETS.idgbrOverview,

@@ -64,6 +64,21 @@ export const PAGES: PageDef[] = [
     subtitle: 'Migrating generative priors across modalities, and resolving the discriminative–generative trade-off.',
     works: [
       {
+        id: 'ltpbit',
+        title: 'Learning the Target Priors Before Image Translation: A Decoupled Training Paradigm for Cross-Modal Image Translation in Remote Sensing',
+        published: '2026-08',
+        authors: ['Keyan Hu', 'Mingtao Wang', 'Ziyu Zhou', 'Tiandong Shi', 'Haifeng Li', 'Ji Qi', 'Chao Tao'],
+        venue: 'Preprint',
+        role: 'co-first author',
+        links: [
+          { label: 'github', href: 'https://github.com/KeyanHu-git/LTP-BIT' },
+          { label: 'project', href: 'https://ltp-bit.phycheor.chatgpt.site' },
+        ],
+        image: PAPER_MEDIA_ASSETS.ltpbitCover.src,
+        imageAlt: 'LTP-BIT project cover illustrating SAR-to-RGB cross-modal image translation.',
+        imagePosition: 'center center',
+      },
+      {
         id: 'idgbr',
         title: 'A Gift from the Integration of Discriminative and Diffusion-based Generative Learning: Boundary Refinement Remote Sensing Semantic Segmentation',
         published: '2026-01',
