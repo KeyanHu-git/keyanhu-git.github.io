@@ -21,8 +21,6 @@ OUTPUT = ROOT / "src" / "assets" / "papers"
 WIDTHS = (480, 960)
 
 SOURCES = {
-    "ltpbit-cover": "https://ltp-bit.phycheor.chatgpt.site/og-dark.png",
-    "ltpbit-concept": "https://ltp-bit.phycheor.chatgpt.site/main-concept.png",
     "idgbr-overview": "https://raw.githubusercontent.com/KeyanHu-git/IDGBR/main/images/overview_figure.png",
     "idgbr-architecture": "https://raw.githubusercontent.com/KeyanHu-git/IDGBR/main/images/Model_architecture.png",
     "pscnet-workflow": "https://arxiv.org/html/2510.10244/x2.png",

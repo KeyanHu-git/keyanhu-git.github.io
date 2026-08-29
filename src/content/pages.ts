@@ -74,8 +74,8 @@ export const PAGES: PageDef[] = [
           { label: 'github', href: 'https://github.com/KeyanHu-git/LTP-BIT' },
           { label: 'project', href: 'https://ltp-bit.phycheor.chatgpt.site' },
         ],
-        image: PAPER_MEDIA_ASSETS.ltpbitCover.src,
-        imageAlt: 'LTP-BIT project cover illustrating SAR-to-RGB cross-modal image translation.',
+        image: PAPER_MEDIA_ASSETS.ltpbitMechanism.src,
+        imageAlt: 'LTP-BIT prior-first learning mechanism contrasting coupled learning with decoupled target-prior pretraining and conditional adaptation.',
         imagePosition: 'center center',
       },
       {
