@@ -46,44 +46,6 @@ def encode(source: Image.Image, name: str, width: int) -> Path:
     return destination
 
 
-def horizontalize_architecture(source: Image.Image) -> Image.Image:
-    """Reflow Fig. 4's three panels for the website's landscape media slot.
-
-    Each panel is cropped and scaled independently with its original aspect
-    ratio. Nothing is rotated or stretched; only the paper's portrait panel
-    arrangement is changed to (a) | (b) | (c), followed by the original key.
-    """
-    width, height = source.size
-    split_x = round(width * 0.595)
-    split_y = round(height * 0.63)
-    content_bottom = round(height * 0.955)
-
-    panel_a = source.crop((0, 0, split_x, split_y))
-    panel_b = source.crop((round(width * 0.593), 0, width, content_bottom))
-    panel_c = source.crop((0, split_y, split_x, content_bottom))
-    legend = source.crop((0, content_bottom, width, height))
-
-    def at_height(image: Image.Image, target_height: int) -> Image.Image:
-        target_width = round(image.width * target_height / image.height)
-        return image.resize((target_width, target_height), Image.Resampling.LANCZOS)
-
-    panel_a = at_height(panel_a, 900)
-    panel_b = at_height(panel_b, 900)
-    panel_c = at_height(panel_c, 600)
-    legend = at_height(legend, 92)
-
-    canvas = Image.new("RGB", (2100, 1050), "white")
-    gap = 18
-    x = 10
-    canvas.paste(panel_a, (x, 15))
-    x += panel_a.width + gap
-    canvas.paste(panel_b, (x, 15))
-    x += panel_b.width + gap
-    canvas.paste(panel_c, (x, 165))
-    canvas.paste(legend, ((canvas.width - legend.width) // 2, 945))
-    return canvas
-
-
 def main() -> None:
     parser = ArgumentParser()
     parser.add_argument(
@@ -104,7 +66,7 @@ def main() -> None:
             with Image.open(rendered) as opened:
                 image = opened.convert("RGB")
                 if name == "ltpbit-architecture":
-                    image = horizontalize_architecture(image)
+                    image = image.transpose(Image.Transpose.ROTATE_90)
                 generated = [encode(image, name, width) for width in WIDTHS]
             summary = "; ".join(
                 f"{path.name} {path.stat().st_size:,} B" for path in generated

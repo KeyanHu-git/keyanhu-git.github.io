@@ -64,7 +64,7 @@ export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
     },
     {
       ...PAPER_MEDIA_ASSETS.ltpbitArchitecture,
-      alt: 'Horizontal media view of the complete P-DART dual-stream conditional adaptation architecture, including its DiT backbone interactions and DDT head.',
+      alt: 'Complete P-DART dual-stream conditional adaptation architecture, rotated 90 degrees counterclockwise for landscape presentation.',
       label: 'P-DART model architecture',
       fit: 'contain',
       position: 'center center',
