@@ -50,6 +50,30 @@ export type ResearchLabMediaFrame = {
  * same media behavior and cannot drift after a lab iteration is promoted.
  */
 export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
+  ltpbit: [
+    {
+      ...PAPER_MEDIA_ASSETS.ltpbitMechanism,
+      alt: 'LTP-BIT prior-first learning mechanism contrasting coupled learning with decoupled target-prior pretraining and conditional adaptation.',
+      label: 'Prior-first learning mechanism',
+      fit: 'contain',
+      position: 'center center',
+      scale: 0.99,
+      background: '#f7f6f2',
+      tone: 'natural',
+      surface: 'paper',
+    },
+    {
+      ...PAPER_MEDIA_ASSETS.ltpbitMethodComposite,
+      alt: 'LTP-BIT method composite with the complete P-DART architecture on the left, prior-scaling diagnostics at upper right, and target-feature recovery diagnostics at lower right.',
+      label: 'Architecture and method diagnostics',
+      fit: 'contain',
+      position: 'center center',
+      scale: 0.99,
+      background: '#f7f6f2',
+      tone: 'natural',
+      surface: 'paper',
+    },
+  ],
   idgbr: [
     {
       ...PAPER_MEDIA_ASSETS.idgbrOverview,
