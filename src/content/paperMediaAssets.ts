@@ -16,12 +16,8 @@ import schangerModule480 from '../assets/papers/schanger-module-480.webp'
 import schangerModule960 from '../assets/papers/schanger-module-960.webp'
 import ltpbitMechanism480 from '../assets/papers/ltpbit-mechanism-480.webp'
 import ltpbitMechanism960 from '../assets/papers/ltpbit-mechanism-960.webp'
-import ltpbitArchitecture480 from '../assets/papers/ltpbit-architecture-480.webp'
-import ltpbitArchitecture960 from '../assets/papers/ltpbit-architecture-960.webp'
-import ltpbitPriorScaling480 from '../assets/papers/ltpbit-prior-scaling-480.webp'
-import ltpbitPriorScaling960 from '../assets/papers/ltpbit-prior-scaling-960.webp'
-import ltpbitFeatureRecovery480 from '../assets/papers/ltpbit-feature-recovery-480.webp'
-import ltpbitFeatureRecovery960 from '../assets/papers/ltpbit-feature-recovery-960.webp'
+import ltpbitMethodComposite480 from '../assets/papers/ltpbit-method-composite-480.webp'
+import ltpbitMethodComposite960 from '../assets/papers/ltpbit-method-composite-960.webp'
 
 export type ResponsivePaperMedia = {
   src: string
@@ -34,9 +30,7 @@ function responsive(small: string, large: string): ResponsivePaperMedia {
 
 export const PAPER_MEDIA_ASSETS = {
   ltpbitMechanism: responsive(ltpbitMechanism480, ltpbitMechanism960),
-  ltpbitArchitecture: responsive(ltpbitArchitecture480, ltpbitArchitecture960),
-  ltpbitPriorScaling: responsive(ltpbitPriorScaling480, ltpbitPriorScaling960),
-  ltpbitFeatureRecovery: responsive(ltpbitFeatureRecovery480, ltpbitFeatureRecovery960),
+  ltpbitMethodComposite: responsive(ltpbitMethodComposite480, ltpbitMethodComposite960),
   idgbrOverview: responsive(idgbrOverview480, idgbrOverview960),
   idgbrArchitecture: responsive(idgbrArchitecture480, idgbrArchitecture960),
   pscnetWorkflow: responsive(pscnetWorkflow480, pscnetWorkflow960),
