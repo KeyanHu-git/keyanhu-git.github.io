@@ -1,8 +1,9 @@
 """Build the LTP-BIT website figures from the author's arXiv source PDFs.
 
-The source directory must contain ``fig1.pdf`` (learning mechanism) and
-``fig4.pdf`` (P-DART architecture). The PDFs stay outside the website repo;
-only responsive WebP derivatives are written to the public asset bundle.
+The source directory must contain ``fig1.pdf`` (learning mechanism),
+``fig2.pdf`` and ``fig3.pdf`` (method diagnostics), and ``fig4.pdf``
+(P-DART architecture). The PDFs stay outside the website repo; only responsive
+WebP derivatives are written to the public asset bundle.
 """
 
 from argparse import ArgumentParser
@@ -19,6 +20,8 @@ WIDTHS = (480, 960)
 FIGURES = {
     "ltpbit-mechanism": "fig1.pdf",
     "ltpbit-architecture": "fig4.pdf",
+    "ltpbit-prior-scaling": "fig2.pdf",
+    "ltpbit-feature-recovery": "fig3.pdf",
 }
 
 
@@ -65,8 +68,6 @@ def main() -> None:
             rendered = render_pdf(source_pdf, temporary_dir / name)
             with Image.open(rendered) as opened:
                 image = opened.convert("RGB")
-                if name == "ltpbit-architecture":
-                    image = image.transpose(Image.Transpose.ROTATE_90)
                 generated = [encode(image, name, width) for width in WIDTHS]
             summary = "; ".join(
                 f"{path.name} {path.stat().st_size:,} B" for path in generated
