@@ -76,7 +76,18 @@ button {
 
 img { display: block; max-width: 100%; }
 
-::selection { background: var(--accent); color: var(--bg); }
+/* Keep ordinary site text selection visually quiet. Research publication
+ * metadata applies its own scoped copper selection treatment. */
+::selection {
+  background: transparent;
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+}
+
+::-moz-selection {
+  background: transparent;
+  color: inherit;
+}
 
 .sr-only {
   position: absolute;
