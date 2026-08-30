@@ -302,6 +302,13 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
       if (s.entryProgress !== undefined) stage.entryProgress = s.entryProgress
       if (s.dissolveDesign !== undefined) stage.dissolveDesign = s.dissolveDesign
       if (s.eyeEntryDesign !== undefined) stage.eyeEntryDesign = s.eyeEntryDesign
+      if (s.ambientSizeScale !== undefined) stage.ambientSizeScale = s.ambientSizeScale
+      if (s.ambientLargeParticleRetention !== undefined) {
+        stage.ambientLargeParticleRetention = s.ambientLargeParticleRetention
+      }
+      if (s.ambientTrailVisibility !== undefined) {
+        stage.ambientTrailVisibility = s.ambientTrailVisibility
+      }
       if (s.currentField !== undefined) stage.currentField = s.currentField
       if (s.nextField !== undefined) stage.nextField = s.nextField
     },
