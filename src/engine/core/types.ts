@@ -60,9 +60,12 @@ export interface Particle {
   ambientLight: number
   ambientLightFrom: number
   ambientLightTo: number
-  ambientTransitionStartedAt: number
-  ambientTransitionEndsAt: number
-  ambientNextTransitionAt: number
+  ambientTravel: number
+  ambientLastX: number
+  ambientLastY: number
+  ambientTransitionStartDistance: number
+  ambientTransitionEndDistance: number
+  ambientNextTransitionDistance: number
 
   // --- butterfly-pool fields ---
   /** 0 = wing, 1 = spine (body), 2 = antenna, 3 = junction halo. */

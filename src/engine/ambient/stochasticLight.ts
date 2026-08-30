@@ -6,12 +6,13 @@ const DARK_MIN = 0.10
 const DARK_MAX = 0.28
 const LIGHT_MIN = 0.48
 const LIGHT_MAX = 0.78
-// Most of a particle's life is now spent travelling between states rather
-// than sitting at a fixed screen position and then switching quickly.
-const DWELL_MIN_S = 0.25
-const DWELL_MAX_S = 2.2
-const TRANSITION_MIN_S = 2.2
-const TRANSITION_MAX_S = 6.0
+// State changes are measured in travelled pixels, not wall-clock time. A
+// particle whose simulation cohort is resting therefore cannot flicker at a
+// fixed coordinate; light evolves only while material actually moves.
+const DWELL_MIN_DISTANCE = 18
+const DWELL_MAX_DISTANCE = 110
+const TRANSITION_MIN_DISTANCE = 160
+const TRANSITION_MAX_DISTANCE = 460
 
 function seededRandom(particle: Particle) {
   // One deterministic random draw per state change. This is deliberately not
@@ -39,36 +40,53 @@ export function initialiseStochasticLight(particle: Particle, initiallyLight: bo
   particle.ambientLight = value
   particle.ambientLightFrom = value
   particle.ambientLightTo = value
-  particle.ambientTransitionStartedAt = 0
-  particle.ambientTransitionEndsAt = 0
-  particle.ambientNextTransitionAt = randomBetween(
+  particle.ambientTravel = 0
+  particle.ambientLastX = particle.x
+  particle.ambientLastY = particle.y
+  particle.ambientTransitionStartDistance = 0
+  particle.ambientTransitionEndDistance = 0
+  particle.ambientNextTransitionDistance = randomBetween(
     particle,
-    DWELL_MIN_S,
-    DWELL_MAX_S,
+    DWELL_MIN_DISTANCE,
+    DWELL_MAX_DISTANCE,
   )
 }
 
-export function sampleStochasticLight(particle: Particle, timeSeconds: number) {
-  if (timeSeconds >= particle.ambientNextTransitionAt) {
+export function sampleStochasticLight(particle: Particle) {
+  const dx = particle.x - particle.ambientLastX
+  const dy = particle.y - particle.ambientLastY
+  particle.ambientLastX = particle.x
+  particle.ambientLastY = particle.y
+  // Ignore toroidal edge-wrap teleports and cap unusually large catch-up
+  // steps. Neither should rush a particle through an entire light phase.
+  const travelled = Math.abs(dx) > 80 || Math.abs(dy) > 80
+    ? 0
+    : Math.min(12, Math.hypot(dx, dy))
+  particle.ambientTravel += travelled
+
+  if (particle.ambientTravel >= particle.ambientNextTransitionDistance) {
     particle.ambientLightState = particle.ambientLightState === 1 ? 0 : 1
     particle.ambientLightFrom = particle.ambientLight
     particle.ambientLightTo = particle.ambientLightState === 1
       ? randomBetween(particle, LIGHT_MIN, LIGHT_MAX)
       : randomBetween(particle, DARK_MIN, DARK_MAX)
-    particle.ambientTransitionStartedAt = timeSeconds
-    particle.ambientTransitionEndsAt = timeSeconds + randomBetween(
+    particle.ambientTransitionStartDistance = particle.ambientTravel
+    particle.ambientTransitionEndDistance = particle.ambientTravel + randomBetween(
       particle,
-      TRANSITION_MIN_S,
-      TRANSITION_MAX_S,
+      TRANSITION_MIN_DISTANCE,
+      TRANSITION_MAX_DISTANCE,
     )
-    particle.ambientNextTransitionAt = particle.ambientTransitionEndsAt
-      + randomBetween(particle, DWELL_MIN_S, DWELL_MAX_S)
+    particle.ambientNextTransitionDistance = particle.ambientTransitionEndDistance
+      + randomBetween(particle, DWELL_MIN_DISTANCE, DWELL_MAX_DISTANCE)
   }
 
-  if (timeSeconds < particle.ambientTransitionEndsAt) {
+  if (particle.ambientTravel < particle.ambientTransitionEndDistance) {
     const progress = (
-      timeSeconds - particle.ambientTransitionStartedAt
-    ) / Math.max(0.001, particle.ambientTransitionEndsAt - particle.ambientTransitionStartedAt)
+      particle.ambientTravel - particle.ambientTransitionStartDistance
+    ) / Math.max(
+      0.001,
+      particle.ambientTransitionEndDistance - particle.ambientTransitionStartDistance,
+    )
     const eased = smootherStep(progress)
     particle.ambientLight = particle.ambientLightFrom
       + (particle.ambientLightTo - particle.ambientLightFrom) * eased

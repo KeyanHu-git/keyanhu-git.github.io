@@ -1076,7 +1076,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
 
       let alpha = Math.min(alphaCap, energy) * bindAlpha * tipFalloff * patternAlphaMul
       if (isNoise) {
-        const stochasticLight = sampleStochasticLight(p, t)
+        const stochasticLight = sampleStochasticLight(p)
         alpha *= stochasticLight
         if (collectVisualTelemetry) {
           telemetryNoiseCount += 1
