@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode, Ref } from 'react'
+import { getAuthorOrcidUrl } from '../content/authorProfiles'
 import type { PageDef, WorkEntry } from '../content/pages'
 import styles from './ResearchPage.module.css'
 
@@ -85,17 +86,43 @@ function PaperRow({
         </time>
         <h2>{paper.title}</h2>
         <p className={styles.authors}>
-          {paper.authors.map((author, index) => (
-            <span
-              key={author}
-              className={author === 'Keyan Hu' ? styles.selfAuthor : undefined}
-            >
-              {author}{index < paper.authors.length - 1 ? ', ' : ''}
-            </span>
-          ))}
+          {paper.authors.map((author, index) => {
+            const orcidUrl = getAuthorOrcidUrl(author)
+
+            return (
+              <span
+                key={author}
+                className={`${styles.authorToken} ${author === 'Keyan Hu' ? styles.selfAuthor : ''}`}
+              >
+                {orcidUrl ? (
+                  <a
+                    className={styles.authorLink}
+                    href={orcidUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`${author} — ORCID profile`}
+                    title={`${author} · ORCID`}
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <span className={styles.authorInk}>{author}</span>
+                    <span className={styles.authorReveal} aria-hidden="true">
+                      {author}
+                    </span>
+                  </a>
+                ) : (
+                  author
+                )}
+                {index < paper.authors.length - 1 ? ', ' : ''}
+              </span>
+            )
+          })}
         </p>
         <div className={styles.paperFooter}>
-          <p className={styles.venue}>// {paper.venue} · {paper.role}</p>
+          <p className={styles.venue}>
+            <span className={styles.venueName}>{paper.venue}</span>
+            {' '}
+            <span className={styles.venueRole}>{paper.role}</span>
+          </p>
           {paper.links && paper.links.length > 0 && (
             <ul className={styles.links}>
               {paper.links.map((link) => (
