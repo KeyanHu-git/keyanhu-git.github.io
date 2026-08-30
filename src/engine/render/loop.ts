@@ -159,10 +159,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   const structuralParticleCount = backgroundStartIndex < 0
     ? particles.length
     : backgroundStartIndex
-  let estimatedFullSimulationMs = 0
+  let estimatedStructuralSimulationMs = 0
+  let estimatedBackgroundSimulationMs = 0
   let lastCohortAdjustmentAt = t0
   let lastCohortChangeAt = t0
-  let deliveredCadenceMs = referenceFrameMs
+  const cadenceWindow = new Float32Array(48)
+  const cadenceScratch = new Float32Array(cadenceWindow.length)
+  let cadenceSampleCount = 0
+  let cadenceCursor = 0
   let forceFullSimulation = true
   let latestWorkBudgetMs = 0
   let latestMaxCohorts = 1
@@ -238,12 +242,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const frameNow = rafNow
     const deliveredFrameMs = Math.max(0.5, Math.min(50, frameNow - lastFrameAt))
     const timeScale = Math.max(0.25, Math.min(3, deliveredFrameMs / referenceFrameMs))
-    // Follow slow delivery quickly and recover slowly. A nominal 200/360 Hz
-    // panel can still deliver only 60-90 frames under load; scheduling from
-    // the nominal period alone would reduce each cohort to a visibly stepped
-    // 20-30 updates/s.
-    const cadenceBlend = deliveredFrameMs > deliveredCadenceMs ? 0.18 : 0.025
-    deliveredCadenceMs += (deliveredFrameMs - deliveredCadenceMs) * cadenceBlend
+    cadenceWindow[cadenceCursor] = deliveredFrameMs
+    cadenceCursor = (cadenceCursor + 1) % cadenceWindow.length
+    cadenceSampleCount = Math.min(cadenceWindow.length, cadenceSampleCount + 1)
     lastFrameAt = frameNow
     const t = (frameNow - t0) / 1000
     const compactViewport = Math.min(viewport.W, viewport.H) < 600
@@ -410,6 +411,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const backgroundWorkCount = particles.length - structuralParticleCount
     const scheduledWorkCount = structuralWorkCount + backgroundWorkCount
     let structuralSimulationFinishedAt = simulationCoreStartedAt
+    const structuralObserverInkDecay = Math.pow(0.982, simulationTimeScale)
+    const backgroundObserverInkDecay = Math.pow(0.982, timeScale)
     // Structural material may be amortised at very high refresh rates, while
     // the smaller ambient pool is always continuous. The virtual schedule
     // avoids a full-array scan/modulo branch and keeps source ownership clear.
@@ -426,7 +429,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       const isButterfly = p.src === 'butterfly'
       const isNoise     = p.src === 'noise'
       const particleTimeScale = isNoise ? timeScale : simulationTimeScale
-      const observerInkDecay = Math.pow(0.982, particleTimeScale)
+      const observerInkDecay = isNoise
+        ? backgroundObserverInkDecay
+        : structuralObserverInkDecay
 
       // Once the authored residual-current window has ended, title material
       // is optically absent. Park it directly in the corneal reservoir and
@@ -1414,13 +1419,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const simulationFinishedAt = simulationCoreFinishedAt
     const structuralSimulationMs = structuralSimulationFinishedAt - simulationCoreStartedAt
     const backgroundSimulationMs = simulationCoreFinishedAt - structuralSimulationFinishedAt
-    // Only structural work is divided into cohorts. Multiplying the always-on
-    // background and frame setup costs by the cohort count used to overstate
-    // the full-pass cost and made the controller oscillate upward.
-    const fullCostSample = structuralSimulationMs * activeCohorts + backgroundSimulationMs
-    estimatedFullSimulationMs = estimatedFullSimulationMs === 0
-      ? fullCostSample
-      : estimatedFullSimulationMs * 0.88 + fullCostSample * 0.12
+    // Model the two independent costs separately. Background work is paid on
+    // every RAF; only structural work is divided by the cohort count.
+    const structuralFullCostSample = structuralSimulationMs * activeCohorts
+    estimatedStructuralSimulationMs = estimatedStructuralSimulationMs === 0
+      ? structuralFullCostSample
+      : estimatedStructuralSimulationMs * 0.88 + structuralFullCostSample * 0.12
+    estimatedBackgroundSimulationMs = estimatedBackgroundSimulationMs === 0
+      ? backgroundSimulationMs
+      : estimatedBackgroundSimulationMs * 0.88 + backgroundSimulationMs * 0.12
     if (frameNow - lastCohortAdjustmentAt >= 480) {
       // Reserve part of the delivered RAF interval for React, the eye layer
       // and compositor submission. The controller can recover back toward
@@ -1430,6 +1437,13 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // the scheduler does not mistake 180 delivered fps for a 180 Hz panel
       // and settle into a self-fulfilling half-rate equilibrium on 360 Hz.
       const displayBudgetMs = getMeasuredRefreshBudget()
+      cadenceScratch.set(cadenceWindow.subarray(0, cadenceSampleCount), 0)
+      cadenceScratch.subarray(0, cadenceSampleCount).sort()
+      // A rolling upper quartile follows sustained missed delivery while
+      // ignoring isolated long frames (tab activation, GC, devtools capture).
+      const deliveredCadenceMs = cadenceSampleCount > 0
+        ? cadenceScratch[Math.floor((cadenceSampleCount - 1) * 0.75)]
+        : deliveredFrameMs
       const targetFrameMs = displayBudgetMs
         ? Math.max(deliveredCadenceMs, displayBudgetMs)
         : deliveredCadenceMs
@@ -1437,15 +1451,21 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       const maxCohorts = maximumSimulationCohorts(targetFrameMs)
       latestWorkBudgetMs = workBudgetMs
       latestMaxCohorts = maxCohorts
-      const rawDesired = Math.max(1, Math.min(
-        maxCohorts,
-        Math.ceil(estimatedFullSimulationMs / workBudgetMs),
-      ))
+      const availableStructuralBudget = Math.max(
+        0.1,
+        workBudgetMs - estimatedBackgroundSimulationMs,
+      )
+      const rawDesired = Math.max(1, Math.min(maxCohorts, Math.ceil(
+        estimatedStructuralSimulationMs / availableStructuralBudget,
+      )))
       const canChange = frameNow - lastCohortChangeAt >= 3200
-      const overloaded = estimatedFullSimulationMs > workBudgetMs * simulationCohorts * 1.10
+      const currentScheduledCost = estimatedBackgroundSimulationMs
+        + estimatedStructuralSimulationMs / simulationCohorts
+      const overloaded = currentScheduledCost > workBudgetMs * 1.10
       const comfortablyUnder = simulationCohorts > 1
-        && estimatedFullSimulationMs < workBudgetMs * (simulationCohorts - 1) * 0.72
-      const desiredCohorts = simulationCohorts > maxCohorts
+        && estimatedBackgroundSimulationMs
+          + estimatedStructuralSimulationMs / (simulationCohorts - 1) < workBudgetMs * 0.72
+      const desiredCohorts = canChange && simulationCohorts > maxCohorts
         ? maxCohorts
         : canChange && overloaded
         ? Math.max(simulationCohorts, rawDesired)
@@ -1554,7 +1574,8 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       runtimeFrameTelemetry.main.frameCpuMs = cpuFrameFinishedAt - cpuFrameStartedAt
       runtimeFrameTelemetry.main.cohorts = simulationCohorts
       runtimeFrameTelemetry.main.maxCohorts = latestMaxCohorts
-      runtimeFrameTelemetry.main.fullSimulationEstimateMs = estimatedFullSimulationMs
+      runtimeFrameTelemetry.main.fullSimulationEstimateMs =
+        estimatedStructuralSimulationMs + estimatedBackgroundSimulationMs
       runtimeFrameTelemetry.main.workBudgetMs = latestWorkBudgetMs
       runtimeFrameTelemetry.main.feedbackFade = fadeMul
     }
