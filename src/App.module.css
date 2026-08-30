@@ -24,8 +24,8 @@
   cursor: pointer;
 }
 
-/* Keep this selector in lockstep with flow/input.ts. Reading surfaces block
-   chapter advance, so their plain copy must not advertise the page action.
+/* Keep this selector in lockstep with flow/input.ts. Each paper card blocks
+   chapter advance, so its plain copy must not advertise the page action.
    Links, buttons and the paper-media stack declare their own pointer cursor. */
 .chromeReady [data-no-advance] {
   cursor: default;
