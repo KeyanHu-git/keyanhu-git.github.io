@@ -104,6 +104,10 @@ export interface ParticleStage {
   dissolveDesign: DissolveDesign
   /** DEV studio override for 03 -> 04. Null keeps the site's original route. */
   eyeEntryDesign: EyeEntryDesign | null
+  /** Route-aware background material. Title and eye renderers never read it. */
+  ambientSizeScale: number
+  ambientLargeParticleRetention: number
+  ambientTrailVisibility: number
 }
 
 export interface ParticleHandle {

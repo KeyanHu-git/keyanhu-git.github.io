@@ -13,6 +13,10 @@ import {
   type DissolveDesign,
   type EyeEntryDesign,
 } from '../flow/dissolveDesign'
+import {
+  DEFAULT_AMBIENT_PARTICLE_MATERIAL,
+  type AmbientParticleMaterial,
+} from '../engine/core/ambientMaterial'
 
 /**
  * Owner of the particle engine.
@@ -74,6 +78,7 @@ export default function BackgroundScene({
   historyResetToken,
   dissolveDesign = DEFAULT_DISSOLVE_DESIGN,
   eyeEntryDesign = DEFAULT_EYE_ENTRY_DESIGN,
+  closingAmbientMaterial = DEFAULT_AMBIENT_PARTICLE_MATERIAL,
 }: {
   entered?: boolean
   /** Optically lifts the two research-direction title fields. */
@@ -86,6 +91,8 @@ export default function BackgroundScene({
   dissolveDesign?: DissolveDesign
   /** Authored 03 -> 04 title release; the studio may override it. */
   eyeEntryDesign?: EyeEntryDesign
+  /** Background-only material used around the closing eye routes. */
+  closingAmbientMaterial?: AmbientParticleMaterial
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const handleRef = useRef<ParticleHandle | null>(null)
@@ -94,6 +101,7 @@ export default function BackgroundScene({
   const refreshStageRef = useRef<(() => void) | null>(null)
   const dissolveDesignRef = useRef(dissolveDesign)
   const eyeEntryDesignRef = useRef(eyeEntryDesign)
+  const closingAmbientMaterialRef = useRef(closingAmbientMaterial)
   const entryRafRef = useRef(0)
   const researchAnchorYRatioRef = useRef(researchAnchorYRatio)
   const researchTitleScaleRef = useRef(
@@ -169,6 +177,7 @@ export default function BackgroundScene({
         researchAnchorYRatio: researchAnchorYRatioRef.current,
         dissolveDesign: dissolveDesignRef.current,
         eyeEntryDesign: eyeEntryDesignRef.current,
+        closingAmbientMaterial: closingAmbientMaterialRef.current,
       })
       handle.setStage(resolved)
       if (s.phase === 'idle') prepareNextRoute(s, resolved.currentField ?? null)
@@ -300,6 +309,11 @@ export default function BackgroundScene({
     eyeEntryDesignRef.current = eyeEntryDesign
     refreshStageRef.current?.()
   }, [eyeEntryDesign])
+
+  useEffect(() => {
+    closingAmbientMaterialRef.current = closingAmbientMaterial
+    refreshStageRef.current?.()
+  }, [closingAmbientMaterial])
 
   useEffect(() => {
     if (historyResetToken === undefined) return
