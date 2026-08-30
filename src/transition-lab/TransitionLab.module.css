@@ -111,6 +111,22 @@
   min-width: 0;
 }
 
+.ambientPopulation {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(240, 238, 233, 0.055);
+}
+
+.ambientPopulation output {
+  color: rgba(240, 238, 233, 0.68);
+  font-size: 7px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
 .ambientControls span {
   display: flex;
   justify-content: space-between;

@@ -49,6 +49,7 @@ import {
   simulationWorkBudget,
 } from '../../performance/framePolicy'
 import { WebGlGpuTimer } from '../../performance/webglGpuTimer'
+import { sampleStochasticLight } from '../ambient/stochasticLight'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -239,6 +240,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     let telemetryAlpha = 0
     let telemetrySize = 0
     let telemetryCount = 0
+    let telemetryNoiseCount = 0
+    let telemetryNoiseLightCount = 0
+    let telemetryNoiseLightMass = 0
 
     // (a) currentField identity changed
     if (stage.currentField !== lastCurrentField) {
@@ -1071,6 +1075,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
 
       let alpha = Math.min(alphaCap, energy) * bindAlpha * tipFalloff * patternAlphaMul
+      if (isNoise) {
+        const stochasticLight = sampleStochasticLight(p, t)
+        alpha *= stochasticLight
+        if (collectVisualTelemetry) {
+          telemetryNoiseCount += 1
+          telemetryNoiseLightMass += stochasticLight
+          if (p.ambientLightState === 1) telemetryNoiseLightCount += 1
+        }
+      }
       if (isButterfly && butterflyParticleFade > 0) {
         // Darken before disappearing instead of treating the butterfly as a
         // single opacity layer. Structural particles retain their diameter
@@ -1355,6 +1368,12 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           stage.ambientLargeParticleRetention.toFixed(3)
         telemetryCanvas.dataset.ambientTrailVisibility =
           stage.ambientTrailVisibility.toFixed(3)
+        telemetryCanvas.dataset.noiseLightRatio = telemetryNoiseCount > 0
+          ? (telemetryNoiseLightCount / telemetryNoiseCount).toFixed(3)
+          : '0.000'
+        telemetryCanvas.dataset.noiseMeanLight = telemetryNoiseCount > 0
+          ? (telemetryNoiseLightMass / telemetryNoiseCount).toFixed(3)
+          : '0.000'
       }
       telemetryPrimed = true
       telemetryLastAt = rafNow

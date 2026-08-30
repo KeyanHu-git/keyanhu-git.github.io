@@ -9,6 +9,7 @@ import { COUNT, TITLE_FRAC, BUTTERFLY_FRAC } from '../core/constants'
 import { JUNCTION_N } from '../butterfly/constants'
 import { compileWingPattern } from '../butterfly/pattern'
 import { prepareButterflyGeometry } from '../butterfly/precompute'
+import { initialiseStochasticLight } from '../ambient/stochasticLight'
 
 // Butterfly sub-pools, allocated in contiguous index ranges:
 //   [0,                          SPINE_N)                     — body spine
@@ -21,13 +22,22 @@ export const SPINE_N = 90
 export const ANT_N   = 40
 export { JUNCTION_N }
 
-export function allocateParticles(W: number, H: number, count = COUNT): Particle[] {
-  // Noise gets the remainder. Pool ratios stay identical at every budget;
-  // only the amount of overdraw changes on compact screens.
+export function allocateParticles(
+  W: number,
+  H: number,
+  count = COUNT,
+  noiseCountMultiplier = 1,
+): Particle[] {
+  // Title and butterfly budgets remain authored constants. Experiments may
+  // expand only the pure flow-field remainder without duplicating either
+  // information-bearing glyphs or butterfly anatomy.
   const titleN = Math.floor(count * TITLE_FRAC)
   const butterflyN = Math.floor(count * BUTTERFLY_FRAC)
+  const baseNoiseN = Math.max(0, count - titleN - butterflyN)
+  const noiseN = Math.round(baseNoiseN * Math.max(1, Math.min(2, noiseCountMultiplier)))
+  const allocatedCount = titleN + butterflyN + noiseN
   const particles: Particle[] = []
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < allocatedCount; i++) {
     let src: SourceKind
     if (i < titleN) src = 'title'
     else if (i < titleN + butterflyN) src = 'butterfly'
@@ -94,6 +104,14 @@ export function allocateParticles(W: number, H: number, count = COUNT): Particle
       hueSeed,
       size: baseSize,
       startDelay: Math.pow(Math.random(), 1.35) * 0.24,
+      ambientRngState: ((Math.random() * 0xffffffff) >>> 0) || 1,
+      ambientLightState: 0,
+      ambientLight: 1,
+      ambientLightFrom: 1,
+      ambientLightTo: 1,
+      ambientTransitionStartedAt: 0,
+      ambientTransitionEndsAt: 0,
+      ambientNextTransitionAt: Number.POSITIVE_INFINITY,
       bKind,
       bSide,
       bU: Math.random(),
@@ -114,6 +132,7 @@ export function allocateParticles(W: number, H: number, count = COUNT): Particle
     }
     if (src === 'butterfly') prepareButterflyGeometry(particle)
     if (isWingParticle) compileWingPattern(particle)
+    if (src === 'noise') initialiseStochasticLight(particle, Math.random() < 0.5)
     particles.push(particle)
   }
   return particles

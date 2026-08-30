@@ -35,7 +35,10 @@ function renderDprForViewport(width: number, height: number): number {
   return compact ? Math.min(2, Math.max(deviceDpr, 1.75)) : Math.min(deviceDpr, 2)
 }
 
-export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
+export function initParticles(
+  canvas: HTMLCanvasElement,
+  options: { noiseCountMultiplier?: number } = {},
+): ParticleHandle {
   const debugFreeze = readDebugFreeze()
   const gl = canvas.getContext('webgl', {
     alpha: false,
@@ -90,6 +93,18 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
   const initialW = window.innerWidth
   const initialH = window.innerHeight
   const particleCount = particleCountForViewport(initialW, initialH)
+  const particles = allocateParticles(
+    initialW,
+    initialH,
+    particleCount,
+    options.noiseCountMultiplier ?? 1,
+  )
+  const noiseParticleCount = particles.reduce(
+    (sum, particle) => sum + (particle.src === 'noise' ? 1 : 0),
+    0,
+  )
+  canvas.dataset.mainParticleCount = String(particles.length)
+  canvas.dataset.noiseParticleCount = String(noiseParticleCount)
 
   // Static fullscreen triangle for fade + present passes.
   gl.bindBuffer(gl.ARRAY_BUFFER, glState.quadBuf)
@@ -97,7 +112,7 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
   // Pre-size the particle buffer (loop refills with bufferData per frame).
   gl.bindBuffer(gl.ARRAY_BUFFER, glState.particleBuf)
-  gl.bufferData(gl.ARRAY_BUFFER, particleCount * STRIDE * 4, gl.DYNAMIC_DRAW)
+  gl.bufferData(gl.ARRAY_BUFFER, particles.length * STRIDE * 4, gl.DYNAMIC_DRAW)
 
   const dpr = renderDprForViewport(initialW, initialH)
   const viewport = {
@@ -147,7 +162,6 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     ambientTrailVisibility: 1,
   }
 
-  const particles = allocateParticles(viewport.W, viewport.H, particleCount)
   const titleIdx = buildTitleIdx(particles)
 
   const trajectory = new OrbitalTrajectory()
