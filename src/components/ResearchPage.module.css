@@ -97,6 +97,18 @@
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 
+/* Research-lab diagnostic only: these outlines are the exact rectangles that
+   reject global chapter clicks. Production keeps the hit geometry but does
+   not render the audit ink. */
+.zoneVisualization .paperRow {
+  outline: 1px solid rgba(217, 119, 87, 0.82);
+  outline-offset: -1px;
+  background: rgba(217, 119, 87, 0.018);
+  box-shadow:
+    inset 0 0 0 1px rgba(240, 238, 233, 0.025),
+    0 0 1.25rem rgba(217, 119, 87, 0.035);
+}
+
 .paperRow:not(:last-child)::after {
   content: '';
   position: absolute;
