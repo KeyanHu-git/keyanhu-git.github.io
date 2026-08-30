@@ -167,7 +167,11 @@ export default function PaperMediaStack({
   }, [clearMotionProperties])
 
   const handlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0 || motion.phase === 'animating') return
+    if (
+      event.button !== 0
+      || motion.phase === 'animating'
+      || motion.phase === 'settling'
+    ) return
     clearHoverTimer()
     lastDirectInteractionAtRef.current = performance.now()
     // Clear a stale flag from browsers that do not dispatch a synthetic click.
@@ -267,9 +271,13 @@ export default function PaperMediaStack({
       return
     }
 
-    // A stationary tap is committed by onClick. Keeping a single owner for
-    // taps prevents pointer-up and click from advancing two frames.
-    resetPointer()
+    // Pointer-up owns a stationary mouse/touch activation as well as swipes.
+    // Relying on the following synthetic click caused some browsers to keep
+    // suppressing later clicks while the pointer stayed over the same stack.
+    // Arm the guard only for that immediate synthetic click, then commit once.
+    suppressSyntheticClickRef.current = true
+    lastDirectInteractionAtRef.current = performance.now()
+    transitionTo(1)
   }
 
   const handlePointerEnter = (event: PointerEvent<HTMLButtonElement>) => {
