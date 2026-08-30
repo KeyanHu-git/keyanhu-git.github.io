@@ -1309,11 +1309,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
 
       data[o++] = renderX
       data[o++] = renderY
-      data[o++] = alpha < 0.02 ? 0 : outSize * 5  // sprite radius
+      // Noise light is intentionally allowed below the generic visibility
+      // cutoff. Applying the old 0.02 gate to a continuous stochastic signal
+      // converted soft fades into stationary on/off flashes.
+      const visibilityCutoff = isNoise ? 0.003 : 0.02
+      data[o++] = alpha < visibilityCutoff ? 0 : outSize * 5  // sprite radius
       data[o++] = r / 255
       data[o++] = g / 255
       data[o++] = b / 255
-      data[o++] = alpha < 0.02 ? 0 : alpha
+      data[o++] = alpha < visibilityCutoff ? 0 : alpha
     }
 
     forceFullSimulation = false

@@ -1,13 +1,17 @@
 import type { Particle } from '../core/types'
 
-const DARK_MIN = 0.025
-const DARK_MAX = 0.16
-const LIGHT_MIN = 0.58
-const LIGHT_MAX = 1
-const DWELL_MIN_S = 0.5
-const DWELL_MAX_S = 4.5
-const TRANSITION_MIN_S = 0.35
-const TRANSITION_MAX_S = 1.4
+// Avoid binary star-like ignition. Dark particles retain a faint continuous
+// trace, while bright particles never spike to the old full-energy ceiling.
+const DARK_MIN = 0.10
+const DARK_MAX = 0.28
+const LIGHT_MIN = 0.48
+const LIGHT_MAX = 0.78
+// Most of a particle's life is now spent travelling between states rather
+// than sitting at a fixed screen position and then switching quickly.
+const DWELL_MIN_S = 0.25
+const DWELL_MAX_S = 2.2
+const TRANSITION_MIN_S = 2.2
+const TRANSITION_MAX_S = 6.0
 
 function seededRandom(particle: Particle) {
   // One deterministic random draw per state change. This is deliberately not
