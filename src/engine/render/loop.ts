@@ -152,15 +152,23 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let simulationCohort = 0
   const cohortLastUpdateAt = new Float64Array([t0, t0, t0, t0])
   const referenceFrameMs = 1000 / 180
-  // Pools are allocated contiguously (title -> butterfly -> noise). Ambient
-  // noise must be advanced on every presentation tick: freezing it between
-  // structural cohorts turns continuous flow into a visible stop/jump pulse.
+  // Pools are allocated contiguously (title -> butterfly -> noise). Both
+  // information-bearing title material and ambient noise advance on every
+  // presentation tick. Freezing either pool between cohorts turns continuous
+  // flow into stop/jump pulses around letters or across the background.
+  const titleParticleCountCandidate = particles.findIndex(
+    (particle) => particle.src !== 'title',
+  )
+  const titleParticleCount = titleParticleCountCandidate < 0
+    ? particles.length
+    : titleParticleCountCandidate
   const backgroundStartIndex = particles.findIndex((particle) => particle.src === 'noise')
-  const structuralParticleCount = backgroundStartIndex < 0
+  const deferredEndIndex = backgroundStartIndex < 0
     ? particles.length
     : backgroundStartIndex
-  let estimatedStructuralSimulationMs = 0
-  let estimatedBackgroundSimulationMs = 0
+  const deferredParticleCount = Math.max(0, deferredEndIndex - titleParticleCount)
+  let estimatedDeferredSimulationMs = 0
+  let estimatedContinuousSimulationMs = 0
   let lastCohortAdjustmentAt = t0
   let lastCohortChangeAt = t0
   const cadenceWindow = new Float32Array(48)
@@ -405,33 +413,42 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           Math.min(6, (frameNow - cohortLastUpdateAt[activeCohort]) / referenceFrameMs),
         )
     cohortLastUpdateAt[activeCohort] = frameNow
-    const structuralWorkCount = activeCohort < structuralParticleCount
-      ? Math.ceil((structuralParticleCount - activeCohort) / activeCohorts)
+    const titleWorkCount = titleParticleCount
+    const deferredWorkCount = activeCohort < deferredParticleCount
+      ? Math.ceil((deferredParticleCount - activeCohort) / activeCohorts)
       : 0
-    const backgroundWorkCount = particles.length - structuralParticleCount
-    const scheduledWorkCount = structuralWorkCount + backgroundWorkCount
-    let structuralSimulationFinishedAt = simulationCoreStartedAt
-    const structuralObserverInkDecay = Math.pow(0.982, simulationTimeScale)
-    const backgroundObserverInkDecay = Math.pow(0.982, timeScale)
-    // Structural material may be amortised at very high refresh rates, while
-    // the smaller ambient pool is always continuous. The virtual schedule
-    // avoids a full-array scan/modulo branch and keeps source ownership clear.
+    const backgroundWorkCount = particles.length - deferredEndIndex
+    const scheduledWorkCount = titleWorkCount + deferredWorkCount + backgroundWorkCount
+    let titleSimulationFinishedAt = -1
+    let deferredSimulationFinishedAt = -1
+    const deferredObserverInkDecay = Math.pow(0.982, simulationTimeScale)
+    const continuousObserverInkDecay = Math.pow(0.982, timeScale)
+    // Only butterfly anatomy may be amortised at very high refresh rates.
+    // The virtual schedule keeps title and noise continuous without scanning
+    // the full array or adding a per-particle modulo branch.
     for (let workIndex = 0; workIndex < scheduledWorkCount; workIndex++) {
-      if (workIndex === structuralWorkCount) {
-        structuralSimulationFinishedAt = performance.now()
+      if (workIndex === titleWorkCount) {
+        titleSimulationFinishedAt = performance.now()
       }
-      const i = workIndex < structuralWorkCount
-        ? activeCohort + workIndex * activeCohorts
-        : structuralParticleCount + workIndex - structuralWorkCount
+      if (workIndex === titleWorkCount + deferredWorkCount) {
+        deferredSimulationFinishedAt = performance.now()
+      }
+      const i = workIndex < titleWorkCount
+        ? workIndex
+        : workIndex < titleWorkCount + deferredWorkCount
+          ? titleParticleCount
+            + activeCohort
+            + (workIndex - titleWorkCount) * activeCohorts
+          : deferredEndIndex + workIndex - titleWorkCount - deferredWorkCount
       const p = particles[i]
       let o = i * STRIDE
       const isTitle     = p.src === 'title'
       const isButterfly = p.src === 'butterfly'
       const isNoise     = p.src === 'noise'
-      const particleTimeScale = isNoise ? timeScale : simulationTimeScale
-      const observerInkDecay = isNoise
-        ? backgroundObserverInkDecay
-        : structuralObserverInkDecay
+      const particleTimeScale = isButterfly ? simulationTimeScale : timeScale
+      const observerInkDecay = isButterfly
+        ? deferredObserverInkDecay
+        : continuousObserverInkDecay
 
       // Once the authored residual-current window has ended, title material
       // is optically absent. Park it directly in the corneal reservoir and
@@ -1351,8 +1368,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     }
 
     const simulationCoreFinishedAt = performance.now()
-    if (structuralWorkCount === scheduledWorkCount) {
-      structuralSimulationFinishedAt = simulationCoreFinishedAt
+    if (titleSimulationFinishedAt < 0) titleSimulationFinishedAt = simulationCoreFinishedAt
+    if (deferredSimulationFinishedAt < 0) {
+      deferredSimulationFinishedAt = simulationCoreFinishedAt
     }
     forceFullSimulation = false
     if (completedFullPass) {
@@ -1417,17 +1435,19 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       telemetryLastAt = rafNow
     }
     const simulationFinishedAt = simulationCoreFinishedAt
-    const structuralSimulationMs = structuralSimulationFinishedAt - simulationCoreStartedAt
-    const backgroundSimulationMs = simulationCoreFinishedAt - structuralSimulationFinishedAt
-    // Model the two independent costs separately. Background work is paid on
-    // every RAF; only structural work is divided by the cohort count.
-    const structuralFullCostSample = structuralSimulationMs * activeCohorts
-    estimatedStructuralSimulationMs = estimatedStructuralSimulationMs === 0
-      ? structuralFullCostSample
-      : estimatedStructuralSimulationMs * 0.88 + structuralFullCostSample * 0.12
-    estimatedBackgroundSimulationMs = estimatedBackgroundSimulationMs === 0
-      ? backgroundSimulationMs
-      : estimatedBackgroundSimulationMs * 0.88 + backgroundSimulationMs * 0.12
+    const titleSimulationMs = titleSimulationFinishedAt - simulationCoreStartedAt
+    const deferredSimulationMs = deferredSimulationFinishedAt - titleSimulationFinishedAt
+    const backgroundSimulationMs = simulationCoreFinishedAt - deferredSimulationFinishedAt
+    // Model fixed title+noise work separately from deferred butterfly work.
+    // Only the latter can be divided by the cohort count.
+    const deferredFullCostSample = deferredSimulationMs * activeCohorts
+    const continuousCostSample = titleSimulationMs + backgroundSimulationMs
+    estimatedDeferredSimulationMs = estimatedDeferredSimulationMs === 0
+      ? deferredFullCostSample
+      : estimatedDeferredSimulationMs * 0.88 + deferredFullCostSample * 0.12
+    estimatedContinuousSimulationMs = estimatedContinuousSimulationMs === 0
+      ? continuousCostSample
+      : estimatedContinuousSimulationMs * 0.88 + continuousCostSample * 0.12
     if (frameNow - lastCohortAdjustmentAt >= 480) {
       // Reserve part of the delivered RAF interval for React, the eye layer
       // and compositor submission. The controller can recover back toward
@@ -1453,18 +1473,18 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       latestMaxCohorts = maxCohorts
       const availableStructuralBudget = Math.max(
         0.1,
-        workBudgetMs - estimatedBackgroundSimulationMs,
+        workBudgetMs - estimatedContinuousSimulationMs,
       )
       const rawDesired = Math.max(1, Math.min(maxCohorts, Math.ceil(
-        estimatedStructuralSimulationMs / availableStructuralBudget,
+        estimatedDeferredSimulationMs / availableStructuralBudget,
       )))
       const canChange = frameNow - lastCohortChangeAt >= 3200
-      const currentScheduledCost = estimatedBackgroundSimulationMs
-        + estimatedStructuralSimulationMs / simulationCohorts
+      const currentScheduledCost = estimatedContinuousSimulationMs
+        + estimatedDeferredSimulationMs / simulationCohorts
       const overloaded = currentScheduledCost > workBudgetMs * 1.10
       const comfortablyUnder = simulationCohorts > 1
-        && estimatedBackgroundSimulationMs
-          + estimatedStructuralSimulationMs / (simulationCohorts - 1) < workBudgetMs * 0.72
+        && estimatedContinuousSimulationMs
+          + estimatedDeferredSimulationMs / (simulationCohorts - 1) < workBudgetMs * 0.72
       const desiredCohorts = canChange && simulationCohorts > maxCohorts
         ? maxCohorts
         : canChange && overloaded
@@ -1575,7 +1595,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       runtimeFrameTelemetry.main.cohorts = simulationCohorts
       runtimeFrameTelemetry.main.maxCohorts = latestMaxCohorts
       runtimeFrameTelemetry.main.fullSimulationEstimateMs =
-        estimatedStructuralSimulationMs + estimatedBackgroundSimulationMs
+        estimatedDeferredSimulationMs + estimatedContinuousSimulationMs
       runtimeFrameTelemetry.main.workBudgetMs = latestWorkBudgetMs
       runtimeFrameTelemetry.main.feedbackFade = fadeMul
     }
