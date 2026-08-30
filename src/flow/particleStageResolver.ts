@@ -3,6 +3,11 @@ import type { TargetField } from '../engine/textTargets'
 import type { PageId } from '../content/pages'
 import type { PageState } from './pageController'
 import type { DissolveDesign, EyeEntryDesign } from './dissolveDesign'
+import {
+  clampAmbientParticleMaterial,
+  DEFAULT_AMBIENT_PARTICLE_MATERIAL,
+  type AmbientParticleMaterial,
+} from '../engine/core/ambientMaterial'
 
 export interface ParticleStageResolverInput {
   pageState: PageState
@@ -14,6 +19,25 @@ export interface ParticleStageResolverInput {
   researchAnchorYRatio?: number
   dissolveDesign?: DissolveDesign
   eyeEntryDesign?: EyeEntryDesign
+  closingAmbientMaterial?: AmbientParticleMaterial
+}
+
+function smoothstep(edge0: number, edge1: number, value: number) {
+  const x = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)))
+  return x * x * (3 - 2 * x)
+}
+
+function closingAmbientMix(pageState: PageState) {
+  if (pageState.phase === 'idle') return pageState.currentId === 'about' ? 1 : 0
+  if (pageState.toId === 'about') {
+    return smoothstep(0, 0.18, pageState.progress)
+  }
+  if (pageState.currentId === 'about') {
+    // Keep the fine field beneath the departing eye, then restore the Home
+    // atmosphere gradually while the name finishes gathering.
+    return 1 - smoothstep(0.78, 1, pageState.progress)
+  }
+  return 0
 }
 
 function anchorFor(
@@ -74,6 +98,7 @@ export function resolveParticleStage({
   researchAnchorYRatio,
   dissolveDesign,
   eyeEntryDesign,
+  closingAmbientMaterial = DEFAULT_AMBIENT_PARTICLE_MATERIAL,
 }: ParticleStageResolverInput): Partial<ParticleStage> {
   const currentField = fields.get(pageState.currentId) ?? null
   const nextField = pageState.toId ? (fields.get(pageState.toId) ?? null) : null
@@ -87,6 +112,9 @@ export function resolveParticleStage({
   const anchorProgress = pageState.phase === 'transitioning'
     ? pageState.progress
     : 0
+  const material = clampAmbientParticleMaterial(closingAmbientMaterial)
+  const ambientMix = closingAmbientMix(pageState)
+  const mixAmbient = (from: number, to: number) => from + (to - from) * ambientMix
 
   return {
     currentField,
@@ -101,5 +129,8 @@ export function resolveParticleStage({
     entryProgress,
     dissolveDesign,
     eyeEntryDesign: eyeEntryDesign ?? null,
+    ambientSizeScale: mixAmbient(1, material.sizeScale),
+    ambientLargeParticleRetention: mixAmbient(1, material.largeParticleRetention),
+    ambientTrailVisibility: mixAmbient(1, material.trailVisibility),
   }
 }

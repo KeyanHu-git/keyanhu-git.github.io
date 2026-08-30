@@ -96,6 +96,40 @@
   margin: 0 0 8px;
 }
 
+.ambientControls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 2px 0 7px;
+  padding: 8px 10px 6px;
+  border: 1px solid rgba(240, 238, 233, 0.075);
+  background: rgba(240, 238, 233, 0.018);
+}
+
+.ambientControls label,
+.ambientControls span {
+  min-width: 0;
+}
+
+.ambientControls span {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: rgba(240, 238, 233, 0.42);
+  font-size: 7px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.ambientControls output {
+  color: var(--accent);
+  font-size: inherit;
+}
+
+.ambientControls input[type='range'] {
+  margin: 6px 0 2px;
+}
+
 /* The studio chrome is not part of the production scene. Sampling a moving
    WebGL canvas through two large backdrop blurs would measure the lab itself,
    not the transition. Keep only an opaque, cheap progress header while a run
@@ -363,5 +397,10 @@
   .readout span:last-child,
   .markers span:not(:first-child):not(:last-child) {
     display: none;
+  }
+
+  .ambientControls {
+    grid-template-columns: 1fr;
+    gap: 4px;
   }
 }

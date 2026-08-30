@@ -1278,6 +1278,22 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         }
       }
 
+      if (!debugFreeze && (isButterfly || isNoise)) {
+        // Only the atmospheric pools receive the fine-grain treatment. The
+        // title pool and the independent eye renderer remain bit-for-bit on
+        // their authored material paths.
+        outSize *= stage.ambientSizeScale
+        const nearFieldShoulder = particleVisualScale * 1.18
+        if (outSize > nearFieldShoulder) {
+          outSize = nearFieldShoulder
+            + (outSize - nearFieldShoulder) * stage.ambientLargeParticleRetention
+        }
+        // The feedback texture is shared by every pool, so changing its decay
+        // would also alter text. Reducing only ambient write energy gives its
+        // trail a shorter optical lifetime without touching title history.
+        alpha *= stage.ambientTrailVisibility
+      }
+
       data[o++] = renderX
       data[o++] = renderY
       data[o++] = alpha < 0.02 ? 0 : outSize * 5  // sprite radius
@@ -1334,6 +1350,11 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         telemetryCanvas.dataset.motionEnergy = motionEnergy.toFixed(4)
         telemetryCanvas.dataset.alphaMass = alphaMass.toFixed(4)
         telemetryCanvas.dataset.meanParticleSize = meanParticleSize.toFixed(4)
+        telemetryCanvas.dataset.ambientSizeScale = stage.ambientSizeScale.toFixed(3)
+        telemetryCanvas.dataset.ambientLargeParticleRetention =
+          stage.ambientLargeParticleRetention.toFixed(3)
+        telemetryCanvas.dataset.ambientTrailVisibility =
+          stage.ambientTrailVisibility.toFixed(3)
       }
       telemetryPrimed = true
       telemetryLastAt = rafNow

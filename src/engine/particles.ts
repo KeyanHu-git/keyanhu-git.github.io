@@ -142,6 +142,9 @@ export function initParticles(canvas: HTMLCanvasElement): ParticleHandle {
     entryProgress: debugFreeze ? 1 : 0,
     dissolveDesign: 'living-current',
     eyeEntryDesign: null,
+    ambientSizeScale: 1,
+    ambientLargeParticleRetention: 1,
+    ambientTrailVisibility: 1,
   }
 
   const particles = allocateParticles(viewport.W, viewport.H, particleCount)

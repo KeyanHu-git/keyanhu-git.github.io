@@ -1,6 +1,7 @@
 import {
   Profiler,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ProfilerOnRenderCallback,
@@ -42,6 +43,9 @@ import {
   type ReactCommitSample,
   type RunReport,
 } from './benchMetrics'
+import {
+  FINE_AMBIENT_PARTICLE_MATERIAL,
+} from '../engine/core/ambientMaterial'
 
 type Route = 'eye-entry' | 'loop'
 
@@ -118,6 +122,15 @@ export default function TransitionLab() {
   const [historyResetToken, setHistoryResetToken] = useState(0)
   const [dissolveDesign, setDissolveDesign] = useState<DissolveDesign>(DEFAULT_DISSOLVE_DESIGN)
   const [entryDesign, setEntryDesign] = useState<EyeEntryDesign>('wind-dissolve')
+  const [ambientSizeScale, setAmbientSizeScale] = useState(
+    FINE_AMBIENT_PARTICLE_MATERIAL.sizeScale,
+  )
+  const [ambientLargeParticleRetention, setAmbientLargeParticleRetention] = useState(
+    FINE_AMBIENT_PARTICLE_MATERIAL.largeParticleRetention,
+  )
+  const [ambientTrailVisibility, setAmbientTrailVisibility] = useState(
+    FINE_AMBIENT_PARTICLE_MATERIAL.trailVisibility,
+  )
   const [benchReport, setBenchReport] = useState<AggregateReport | null>(null)
   const [benchRunning, setBenchRunning] = useState(false)
   const [benchCompletedRuns, setBenchCompletedRuns] = useState(0)
@@ -473,6 +486,11 @@ export default function TransitionLab() {
   const exactProgressSource = windDissolve || route === 'loop'
     ? pageController.getEyeFrameProgress
     : undefined
+  const closingAmbientMaterial = useMemo(() => ({
+    sizeScale: ambientSizeScale,
+    largeParticleRetention: ambientLargeParticleRetention,
+    trailVisibility: ambientTrailVisibility,
+  }), [ambientSizeScale, ambientLargeParticleRetention, ambientTrailVisibility])
 
   return (
     <main className={`${styles.lab} ${benchRunning ? styles.benchmarking : ''}`}>
@@ -485,6 +503,7 @@ export default function TransitionLab() {
             eyeEntryDesign={entryRoute ? entryDesign : undefined}
             researchAnchorYRatio={0.2}
             researchTitleScale={0.88}
+            closingAmbientMaterial={closingAmbientMaterial}
           />
           <FinalEyeScene
             prepare
@@ -540,6 +559,44 @@ export default function TransitionLab() {
               {design.label}
             </button>
           ))}
+        </div>
+        <div className={styles.ambientControls} aria-label="Background particle material">
+          <label>
+            <span>background grain <output>{Math.round(ambientSizeScale * 100)}%</output></span>
+            <input
+              aria-label="Background particle size"
+              type="range"
+              min={60}
+              max={100}
+              step={1}
+              value={Math.round(ambientSizeScale * 100)}
+              onInput={(event) => setAmbientSizeScale(Number(event.currentTarget.value) / 100)}
+            />
+          </label>
+          <label>
+            <span>large-grain tail <output>{Math.round(ambientLargeParticleRetention * 100)}%</output></span>
+            <input
+              aria-label="Large background particle retention"
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(ambientLargeParticleRetention * 100)}
+              onInput={(event) => setAmbientLargeParticleRetention(Number(event.currentTarget.value) / 100)}
+            />
+          </label>
+          <label>
+            <span>trail visibility <output>{Math.round(ambientTrailVisibility * 100)}%</output></span>
+            <input
+              aria-label="Background trail visibility"
+              type="range"
+              min={75}
+              max={100}
+              step={1}
+              value={Math.round(ambientTrailVisibility * 100)}
+              onInput={(event) => setAmbientTrailVisibility(Number(event.currentTarget.value) / 100)}
+            />
+          </label>
         </div>
         <input
           aria-label="Transition timeline"
