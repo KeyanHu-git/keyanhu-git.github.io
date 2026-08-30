@@ -49,7 +49,6 @@ import {
   simulationWorkBudget,
 } from '../../performance/framePolicy'
 import { WebGlGpuTimer } from '../../performance/webglGpuTimer'
-import { sampleStochasticLight } from '../ambient/stochasticLight'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -151,30 +150,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let simulationCohorts = 1
   let simulationCohort = 0
   const cohortLastUpdateAt = new Float64Array([t0, t0, t0, t0])
-  const referenceFrameMs = 1000 / 180
-  // Pools are allocated contiguously (title -> butterfly -> noise). Both
-  // information-bearing title material and ambient noise advance on every
-  // presentation tick. Freezing either pool between cohorts turns continuous
-  // flow into stop/jump pulses around letters or across the background.
-  const titleParticleCountCandidate = particles.findIndex(
-    (particle) => particle.src !== 'title',
-  )
-  const titleParticleCount = titleParticleCountCandidate < 0
-    ? particles.length
-    : titleParticleCountCandidate
-  const backgroundStartIndex = particles.findIndex((particle) => particle.src === 'noise')
-  const deferredEndIndex = backgroundStartIndex < 0
-    ? particles.length
-    : backgroundStartIndex
-  const deferredParticleCount = Math.max(0, deferredEndIndex - titleParticleCount)
-  let estimatedDeferredSimulationMs = 0
-  let estimatedContinuousSimulationMs = 0
+  let estimatedFullSimulationMs = 0
   let lastCohortAdjustmentAt = t0
   let lastCohortChangeAt = t0
-  const cadenceWindow = new Float32Array(48)
-  const cadenceScratch = new Float32Array(cadenceWindow.length)
-  let cadenceSampleCount = 0
-  let cadenceCursor = 0
   let forceFullSimulation = true
   let latestWorkBudgetMs = 0
   let latestMaxCohorts = 1
@@ -182,6 +160,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   const telemetrySampleCount = Math.ceil(particles.length / telemetryStride)
   const telemetryPrevious = new Float32Array(telemetrySampleCount * 4)
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const referenceFrameMs = 1000 / 180
   // Reused for every particle. The previous object literal and [fx, fy]
   // tuple allocated more than twenty thousand short-lived objects per frame.
   const forceContext = {
@@ -250,9 +229,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const frameNow = rafNow
     const deliveredFrameMs = Math.max(0.5, Math.min(50, frameNow - lastFrameAt))
     const timeScale = Math.max(0.25, Math.min(3, deliveredFrameMs / referenceFrameMs))
-    cadenceWindow[cadenceCursor] = deliveredFrameMs
-    cadenceCursor = (cadenceCursor + 1) % cadenceWindow.length
-    cadenceSampleCount = Math.min(cadenceWindow.length, cadenceSampleCount + 1)
     lastFrameAt = frameNow
     const t = (frameNow - t0) / 1000
     const compactViewport = Math.min(viewport.W, viewport.H) < 600
@@ -263,9 +239,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     let telemetryAlpha = 0
     let telemetrySize = 0
     let telemetryCount = 0
-    let telemetryNoiseCount = 0
-    let telemetryNoiseLightCount = 0
-    let telemetryNoiseLightMass = 0
 
     // (a) currentField identity changed
     if (stage.currentField !== lastCurrentField) {
@@ -402,7 +375,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     runInteractions(particles, t)
 
     // ===== SIM + WRITE BUFFER =====
-    const simulationCoreStartedAt = performance.now()
     const completedFullPass = forceFullSimulation
     const activeCohorts = completedFullPass ? 1 : simulationCohorts
     const activeCohort = completedFullPass ? 0 : simulationCohort
@@ -413,42 +385,19 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           Math.min(6, (frameNow - cohortLastUpdateAt[activeCohort]) / referenceFrameMs),
         )
     cohortLastUpdateAt[activeCohort] = frameNow
-    const titleWorkCount = titleParticleCount
-    const deferredWorkCount = activeCohort < deferredParticleCount
-      ? Math.ceil((deferredParticleCount - activeCohort) / activeCohorts)
-      : 0
-    const backgroundWorkCount = particles.length - deferredEndIndex
-    const scheduledWorkCount = titleWorkCount + deferredWorkCount + backgroundWorkCount
-    let titleSimulationFinishedAt = -1
-    let deferredSimulationFinishedAt = -1
-    const deferredObserverInkDecay = Math.pow(0.982, simulationTimeScale)
-    const continuousObserverInkDecay = Math.pow(0.982, timeScale)
-    // Only butterfly anatomy may be amortised at very high refresh rates.
-    // The virtual schedule keeps title and noise continuous without scanning
-    // the full array or adding a per-particle modulo branch.
-    for (let workIndex = 0; workIndex < scheduledWorkCount; workIndex++) {
-      if (workIndex === titleWorkCount) {
-        titleSimulationFinishedAt = performance.now()
-      }
-      if (workIndex === titleWorkCount + deferredWorkCount) {
-        deferredSimulationFinishedAt = performance.now()
-      }
-      const i = workIndex < titleWorkCount
-        ? workIndex
-        : workIndex < titleWorkCount + deferredWorkCount
-          ? titleParticleCount
-            + activeCohort
-            + (workIndex - titleWorkCount) * activeCohorts
-          : deferredEndIndex + workIndex - titleWorkCount - deferredWorkCount
+    const observerInkDecay = Math.pow(0.982, simulationTimeScale)
+    // Walk only the cohort that owns this presentation tick. The previous
+    // implementation still visited all 35,424 objects and used modulo to
+    // reject 1/2–3/4 of them; at 240–360 Hz that branch-only scan could cost
+    // more than the useful simulation. The complete GPU buffer is retained,
+    // so skipped cohorts keep their last valid values and every particle is
+    // still drawn on every frame.
+    for (let i = activeCohort; i < particles.length; i += activeCohorts) {
       const p = particles[i]
       let o = i * STRIDE
       const isTitle     = p.src === 'title'
       const isButterfly = p.src === 'butterfly'
       const isNoise     = p.src === 'noise'
-      const particleTimeScale = isButterfly ? simulationTimeScale : timeScale
-      const observerInkDecay = isButterfly
-        ? deferredObserverInkDecay
-        : continuousObserverInkDecay
 
       // Once the authored residual-current window has ended, title material
       // is optically absent. Park it directly in the corneal reservoir and
@@ -923,17 +872,17 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       forceContext.H = viewport.H
       forceContext.windX = windX
       forceContext.windY = windY
-      forceContext.timeScale = particleTimeScale
+      forceContext.timeScale = simulationTimeScale
       applyParticleForces(p, forceContext)
 
       if (!intro.active && inFlight && isTitle && hasAbsTarget) {
         const follow = eyeToHomeRoute
           ? 0.028 + smoothstep(0.32, 1, pT) * 0.038
           : 0.012 + smoothstep(0.35, 1, pT) * 0.046
-        const scaledFollow = 1 - Math.pow(1 - follow, particleTimeScale)
+        const scaledFollow = 1 - Math.pow(1 - follow, simulationTimeScale)
         p.x += (atx - p.x) * scaledFollow
         p.y += (aty - p.y) * scaledFollow
-        const damp = Math.pow(1 - follow * 0.42, particleTimeScale)
+        const damp = Math.pow(1 - follow * 0.42, simulationTimeScale)
         p.vx *= damp
         p.vy *= damp
       }
@@ -941,10 +890,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       if (intro.active && isTitle && hasAbsTarget) {
         const settlePull = smoothstep(2.22, 3.0, intro.elapsed) * 0.028
         if (settlePull > 0) {
-          const scaledSettlePull = 1 - Math.pow(1 - settlePull, particleTimeScale)
+          const scaledSettlePull = 1 - Math.pow(1 - settlePull, simulationTimeScale)
           p.x += (atx - p.x) * scaledSettlePull
           p.y += (aty - p.y) * scaledSettlePull
-          const damp = Math.pow(1 - settlePull * 0.45, particleTimeScale)
+          const damp = Math.pow(1 - settlePull * 0.45, simulationTimeScale)
           p.vx *= damp
           p.vy *= damp
         }
@@ -1122,15 +1071,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
 
       let alpha = Math.min(alphaCap, energy) * bindAlpha * tipFalloff * patternAlphaMul
-      if (isNoise) {
-        const stochasticLight = sampleStochasticLight(p)
-        alpha *= stochasticLight
-        if (collectVisualTelemetry) {
-          telemetryNoiseCount += 1
-          telemetryNoiseLightMass += stochasticLight
-          if (p.ambientLightState === 1) telemetryNoiseLightCount += 1
-        }
-      }
       if (isButterfly && butterflyParticleFade > 0) {
         // Darken before disappearing instead of treating the butterfly as a
         // single opacity layer. Structural particles retain their diameter
@@ -1356,22 +1296,13 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
 
       data[o++] = renderX
       data[o++] = renderY
-      // Noise light is intentionally allowed below the generic visibility
-      // cutoff. Applying the old 0.02 gate to a continuous stochastic signal
-      // converted soft fades into stationary on/off flashes.
-      const visibilityCutoff = isNoise ? 0.003 : 0.02
-      data[o++] = alpha < visibilityCutoff ? 0 : outSize * 5  // sprite radius
+      data[o++] = alpha < 0.02 ? 0 : outSize * 5  // sprite radius
       data[o++] = r / 255
       data[o++] = g / 255
       data[o++] = b / 255
-      data[o++] = alpha < visibilityCutoff ? 0 : alpha
+      data[o++] = alpha < 0.02 ? 0 : alpha
     }
 
-    const simulationCoreFinishedAt = performance.now()
-    if (titleSimulationFinishedAt < 0) titleSimulationFinishedAt = simulationCoreFinishedAt
-    if (deferredSimulationFinishedAt < 0) {
-      deferredSimulationFinishedAt = simulationCoreFinishedAt
-    }
     forceFullSimulation = false
     if (completedFullPass) {
       // Every cohort was advanced by the full pass. Reset all clocks and
@@ -1424,30 +1355,16 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           stage.ambientLargeParticleRetention.toFixed(3)
         telemetryCanvas.dataset.ambientTrailVisibility =
           stage.ambientTrailVisibility.toFixed(3)
-        telemetryCanvas.dataset.noiseLightRatio = telemetryNoiseCount > 0
-          ? (telemetryNoiseLightCount / telemetryNoiseCount).toFixed(3)
-          : '0.000'
-        telemetryCanvas.dataset.noiseMeanLight = telemetryNoiseCount > 0
-          ? (telemetryNoiseLightMass / telemetryNoiseCount).toFixed(3)
-          : '0.000'
       }
       telemetryPrimed = true
       telemetryLastAt = rafNow
     }
-    const simulationFinishedAt = simulationCoreFinishedAt
-    const titleSimulationMs = titleSimulationFinishedAt - simulationCoreStartedAt
-    const deferredSimulationMs = deferredSimulationFinishedAt - titleSimulationFinishedAt
-    const backgroundSimulationMs = simulationCoreFinishedAt - deferredSimulationFinishedAt
-    // Model fixed title+noise work separately from deferred butterfly work.
-    // Only the latter can be divided by the cohort count.
-    const deferredFullCostSample = deferredSimulationMs * activeCohorts
-    const continuousCostSample = titleSimulationMs + backgroundSimulationMs
-    estimatedDeferredSimulationMs = estimatedDeferredSimulationMs === 0
-      ? deferredFullCostSample
-      : estimatedDeferredSimulationMs * 0.88 + deferredFullCostSample * 0.12
-    estimatedContinuousSimulationMs = estimatedContinuousSimulationMs === 0
-      ? continuousCostSample
-      : estimatedContinuousSimulationMs * 0.88 + continuousCostSample * 0.12
+    const simulationFinishedAt = performance.now()
+    const measuredSimulationMs = simulationFinishedAt - cpuFrameStartedAt
+    const fullCostSample = measuredSimulationMs * activeCohorts
+    estimatedFullSimulationMs = estimatedFullSimulationMs === 0
+      ? fullCostSample
+      : estimatedFullSimulationMs * 0.88 + fullCostSample * 0.12
     if (frameNow - lastCohortAdjustmentAt >= 480) {
       // Reserve part of the delivered RAF interval for React, the eye layer
       // and compositor submission. The controller can recover back toward
@@ -1457,35 +1374,22 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // the scheduler does not mistake 180 delivered fps for a 180 Hz panel
       // and settle into a self-fulfilling half-rate equilibrium on 360 Hz.
       const displayBudgetMs = getMeasuredRefreshBudget()
-      cadenceScratch.set(cadenceWindow.subarray(0, cadenceSampleCount), 0)
-      cadenceScratch.subarray(0, cadenceSampleCount).sort()
-      // A rolling upper quartile follows sustained missed delivery while
-      // ignoring isolated long frames (tab activation, GC, devtools capture).
-      const deliveredCadenceMs = cadenceSampleCount > 0
-        ? cadenceScratch[Math.floor((cadenceSampleCount - 1) * 0.75)]
-        : deliveredFrameMs
       const targetFrameMs = displayBudgetMs
-        ? Math.max(deliveredCadenceMs, displayBudgetMs)
-        : deliveredCadenceMs
+        ? Math.min(deliveredFrameMs, displayBudgetMs)
+        : deliveredFrameMs
       const workBudgetMs = simulationWorkBudget(targetFrameMs)
       const maxCohorts = maximumSimulationCohorts(targetFrameMs)
       latestWorkBudgetMs = workBudgetMs
       latestMaxCohorts = maxCohorts
-      const availableStructuralBudget = Math.max(
-        0.1,
-        workBudgetMs - estimatedContinuousSimulationMs,
-      )
-      const rawDesired = Math.max(1, Math.min(maxCohorts, Math.ceil(
-        estimatedDeferredSimulationMs / availableStructuralBudget,
-      )))
-      const canChange = frameNow - lastCohortChangeAt >= 3200
-      const currentScheduledCost = estimatedContinuousSimulationMs
-        + estimatedDeferredSimulationMs / simulationCohorts
-      const overloaded = currentScheduledCost > workBudgetMs * 1.10
+      const rawDesired = Math.max(1, Math.min(
+        maxCohorts,
+        Math.ceil(estimatedFullSimulationMs / workBudgetMs),
+      ))
+      const canChange = frameNow - lastCohortChangeAt >= 1200
+      const overloaded = estimatedFullSimulationMs > workBudgetMs * simulationCohorts * 1.10
       const comfortablyUnder = simulationCohorts > 1
-        && estimatedContinuousSimulationMs
-          + estimatedDeferredSimulationMs / (simulationCohorts - 1) < workBudgetMs * 0.72
-      const desiredCohorts = canChange && simulationCohorts > maxCohorts
+        && estimatedFullSimulationMs < workBudgetMs * (simulationCohorts - 1) * 0.72
+      const desiredCohorts = simulationCohorts > maxCohorts
         ? maxCohorts
         : canChange && overloaded
         ? Math.max(simulationCohorts, rawDesired)
@@ -1588,22 +1492,19 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     const cpuFrameFinishedAt = performance.now()
     if (collectVisualTelemetry) {
       runtimeFrameTelemetry.main.sampledAt = frameNow
-      runtimeFrameTelemetry.main.simulationMs = simulationCoreFinishedAt - simulationCoreStartedAt
+      runtimeFrameTelemetry.main.simulationMs = simulationFinishedAt - cpuFrameStartedAt
       runtimeFrameTelemetry.main.submitMs = cpuFrameFinishedAt - simulationFinishedAt
       runtimeFrameTelemetry.main.gpuMs = gpuTimer?.latestMs ?? -1
       runtimeFrameTelemetry.main.frameCpuMs = cpuFrameFinishedAt - cpuFrameStartedAt
       runtimeFrameTelemetry.main.cohorts = simulationCohorts
       runtimeFrameTelemetry.main.maxCohorts = latestMaxCohorts
-      runtimeFrameTelemetry.main.fullSimulationEstimateMs =
-        estimatedDeferredSimulationMs + estimatedContinuousSimulationMs
+      runtimeFrameTelemetry.main.fullSimulationEstimateMs = estimatedFullSimulationMs
       runtimeFrameTelemetry.main.workBudgetMs = latestWorkBudgetMs
       runtimeFrameTelemetry.main.feedbackFade = fadeMul
     }
 
     if (collectVisualTelemetry && telemetryCanvas && frameNow - timingReportedAt >= 220) {
-      telemetryCanvas.dataset.simulationMs = (
-        simulationCoreFinishedAt - simulationCoreStartedAt
-      ).toFixed(2)
+      telemetryCanvas.dataset.simulationMs = (simulationFinishedAt - cpuFrameStartedAt).toFixed(2)
       telemetryCanvas.dataset.gpuSubmitMs = (cpuFrameFinishedAt - simulationFinishedAt).toFixed(2)
       telemetryCanvas.dataset.frameCpuMs = (cpuFrameFinishedAt - cpuFrameStartedAt).toFixed(2)
       telemetryCanvas.dataset.simulationCohorts = String(simulationCohorts)

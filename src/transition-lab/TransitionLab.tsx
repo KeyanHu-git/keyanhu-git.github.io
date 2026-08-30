@@ -504,7 +504,6 @@ export default function TransitionLab() {
             researchAnchorYRatio={0.2}
             researchTitleScale={0.88}
             closingAmbientMaterial={closingAmbientMaterial}
-            noiseCountMultiplier={2}
           />
           <FinalEyeScene
             prepare
@@ -562,10 +561,6 @@ export default function TransitionLab() {
           ))}
         </div>
         <div className={styles.ambientControls} aria-label="Background particle material">
-          <div className={styles.ambientPopulation}>
-            <span>noise population</span>
-            <output>2× · stochastic 1:1</output>
-          </div>
           <label>
             <span>background grain <output>{Math.round(ambientSizeScale * 100)}%</output></span>
             <input

@@ -54,19 +54,6 @@ export interface Particle {
    *  cloud arrives in a wave rather than a synchronous snap. */
   startDelay: number
 
-  // --- stochastic ambient-light fields (noise pool only) ---
-  ambientRngState: number
-  ambientLightState: 0 | 1
-  ambientLight: number
-  ambientLightFrom: number
-  ambientLightTo: number
-  ambientTravel: number
-  ambientLastX: number
-  ambientLastY: number
-  ambientTransitionStartDistance: number
-  ambientTransitionEndDistance: number
-  ambientNextTransitionDistance: number
-
   // --- butterfly-pool fields ---
   /** 0 = wing, 1 = spine (body), 2 = antenna, 3 = junction halo. */
   bKind: 0 | 1 | 2 | 3

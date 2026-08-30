@@ -79,7 +79,6 @@ export default function BackgroundScene({
   dissolveDesign = DEFAULT_DISSOLVE_DESIGN,
   eyeEntryDesign = DEFAULT_EYE_ENTRY_DESIGN,
   closingAmbientMaterial = DEFAULT_AMBIENT_PARTICLE_MATERIAL,
-  noiseCountMultiplier = 1,
 }: {
   entered?: boolean
   /** Optically lifts the two research-direction title fields. */
@@ -94,8 +93,6 @@ export default function BackgroundScene({
   eyeEntryDesign?: EyeEntryDesign
   /** Background-only material used around the closing eye routes. */
   closingAmbientMaterial?: AmbientParticleMaterial
-  /** DEV material study: expands only the pure background-noise pool. */
-  noiseCountMultiplier?: number
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const handleRef = useRef<ParticleHandle | null>(null)
@@ -114,7 +111,7 @@ export default function BackgroundScene({
   // 1. boot the engine + preload every page's field, then wire to controller
   useEffect(() => {
     if (!canvasRef.current) return
-    const handle = initParticles(canvasRef.current, { noiseCountMultiplier })
+    const handle = initParticles(canvasRef.current)
     handleRef.current = handle
 
     let cancelled = false
