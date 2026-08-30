@@ -18,6 +18,17 @@
 .chromeReady {
   opacity: 1;
   pointer-events: auto;
+  /* Empty visual space is the deliberate next-page surface. The pointer is
+     the only affordance: it exposes the global click contract without adding
+     a floating button or another persistent mark over the particle field. */
+  cursor: pointer;
+}
+
+/* Keep this selector in lockstep with flow/input.ts. Reading surfaces block
+   chapter advance, so their plain copy must not advertise the page action.
+   Links, buttons and the paper-media stack declare their own pointer cursor. */
+.chromeReady [data-no-advance] {
+  cursor: default;
 }
 
 .chromeIntro,
