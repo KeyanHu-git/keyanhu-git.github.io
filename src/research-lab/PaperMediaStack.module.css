@@ -22,9 +22,58 @@
   -webkit-user-select: none;
 }
 
+/* The whole visible figure is the interaction surface. These two transient
+   marks expose that exact boundary without adding a button, label or counter:
+   a quiet frame response, followed by a small page-fold bracket on the side
+   from which the next figure enters. */
+.stack::before,
+.stack::after {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.stack::before {
+  inset: 0;
+  box-shadow:
+    inset 0 0 0 1px rgba(217, 119, 87, 0.28),
+    inset -1.5rem 0 2.2rem -2rem rgba(217, 119, 87, 0.34);
+  transition: opacity 260ms ease-out;
+}
+
+.stack::after {
+  top: 50%;
+  right: 0.46rem;
+  width: 0.72rem;
+  height: 1.55rem;
+  background:
+    linear-gradient(90deg, transparent, rgba(217, 119, 87, 0.74)) right top / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent, rgba(217, 119, 87, 0.74)) right bottom / 100% 1px no-repeat,
+    linear-gradient(rgba(217, 119, 87, 0.74), rgba(217, 119, 87, 0.74)) right center / 1px 100% no-repeat;
+  filter: drop-shadow(0 0 0.32rem rgba(217, 119, 87, 0.28));
+  transform: translate3d(-0.24rem, -50%, 0);
+  transition:
+    opacity 220ms ease-out,
+    transform 360ms cubic-bezier(0.22, 0.78, 0.18, 1);
+}
+
 .stack:hover:not(.dragging, .animating, .settling),
 .stack:focus-visible:not(.dragging, .animating, .settling) {
-  --peek: 4.6%;
+  --peek: 7.2%;
+}
+
+.stack:hover:not(.dragging, .animating, .settling)::before,
+.stack:hover:not(.dragging, .animating, .settling)::after,
+.stack:focus-visible:not(.dragging, .animating, .settling)::before,
+.stack:focus-visible:not(.dragging, .animating, .settling)::after {
+  opacity: 1;
+}
+
+.stack:hover:not(.dragging, .animating, .settling)::after,
+.stack:focus-visible:not(.dragging, .animating, .settling)::after {
+  transform: translate3d(0, -50%, 0);
 }
 
 .stack:focus-visible {
@@ -150,7 +199,9 @@
 
 .settling .currentFrame,
 .settling .incomingFrame,
-.settling .revealEdge {
+.settling .revealEdge,
+.settling::before,
+.settling::after {
   transition: none;
 }
 
@@ -171,6 +222,15 @@
 }
 
 .settling .revealEdge {
+  opacity: 0;
+}
+
+.dragging::before,
+.dragging::after,
+.animating::before,
+.animating::after,
+.settling::before,
+.settling::after {
   opacity: 0;
 }
 
@@ -223,6 +283,15 @@
 @media (hover: none) {
   .stack:hover:not(.dragging, .animating, .settling) {
     --peek: 0%;
+  }
+
+  .stack:hover:not(.dragging, .animating, .settling)::before,
+  .stack:hover:not(.dragging, .animating, .settling)::after {
+    opacity: 0;
+  }
+
+  .stack:active:not(.dragging, .animating, .settling)::before {
+    opacity: 0.82;
   }
 }
 

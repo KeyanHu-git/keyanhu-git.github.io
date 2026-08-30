@@ -120,6 +120,7 @@ export default function ResearchLayoutPreview() {
           <PaperMediaStack paper={paper} eager={eager} />
         )}
         figureCaption={null}
+        visualizeNoAdvanceZones
       />
       {inFlight && incoming && (
         <ResearchPage
@@ -132,6 +133,7 @@ export default function ResearchLayoutPreview() {
             <PaperMediaStack paper={paper} eager={eager} />
           )}
           figureCaption={null}
+          visualizeNoAdvanceZones
         />
       )}
     </main>

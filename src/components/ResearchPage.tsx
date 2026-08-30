@@ -11,6 +11,7 @@ interface ResearchPageProps {
   renderFigure?: (paper: WorkEntry, eager: boolean) => ReactNode
   figureCaption?: string | null
   layerRef?: Ref<HTMLElement>
+  visualizeNoAdvanceZones?: boolean
 }
 
 export default function ResearchPage({
@@ -21,6 +22,7 @@ export default function ResearchPage({
   renderFigure,
   figureCaption = 'representative figure',
   layerRef,
+  visualizeNoAdvanceZones = false,
 }: ResearchPageProps) {
   const layerStyle = {
     opacity,
@@ -32,7 +34,7 @@ export default function ResearchPage({
   return (
     <section
       ref={layerRef}
-      className={styles.layer}
+      className={`${styles.layer} ${visualizeNoAdvanceZones ? styles.zoneVisualization : ''}`}
       style={layerStyle}
       aria-hidden={opacity < 0.05}
     >
@@ -44,7 +46,6 @@ export default function ResearchPage({
 
       <div
         className={styles.paperViewport}
-        data-no-advance
         data-native-scroll
         data-page-id={page.id}
       >
@@ -78,7 +79,7 @@ function PaperRow({
   const [year, month] = paper.published.split('-')
 
   return (
-    <li className={styles.paperRow}>
+    <li className={styles.paperRow} data-no-advance>
       <div className={styles.paperCopy}>
         <time className={styles.paperDate} dateTime={paper.published}>
           <span className={styles.dateFull}>{year}.{month}</span>

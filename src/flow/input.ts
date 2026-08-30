@@ -55,10 +55,10 @@ function currentOverflowingReadingSurface(): HTMLElement | null {
  */
 
 /**
- * Click → advance one page, EXCEPT on interactive elements or the works
- * panel (which carries [data-no-advance]). So clicking the big name or
- * empty space moves forward, but clicking a paper lets you read / follow
- * its links without skipping ahead.
+ * Click → advance one page, EXCEPT on interactive elements or an
+ * individual paper row (which carries [data-no-advance]). The gaps around
+ * and between rows remain chapter-turn surfaces, while the complete paper
+ * rectangle stays safe for reading and its own media interaction.
  */
 export function installPageClick(): () => void {
   const onClick = (e: MouseEvent) => {
