@@ -167,10 +167,6 @@ export default function PaperMediaStack({
   }, [clearMotionProperties])
 
   const handlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
-    if (import.meta.env.DEV) {
-      console.debug('[paper-media:pointerdown]', paper.id, motion.phase, event.button)
-      event.currentTarget.dataset.debugEvents = `${event.currentTarget.dataset.debugEvents ?? ''}|down:${motion.phase}`
-    }
     if (
       event.button !== 0
       || motion.phase === 'animating'
@@ -248,10 +244,6 @@ export default function PaperMediaStack({
   const handlePointerUp = (event: PointerEvent<HTMLButtonElement>) => {
     const stack = stackRef.current
     const session = pointerRef.current
-    if (import.meta.env.DEV) {
-      console.debug('[paper-media:pointerup]', paper.id, motion.phase, session?.axis)
-      event.currentTarget.dataset.debugEvents = `${event.currentTarget.dataset.debugEvents ?? ''}|up:${motion.phase}:${session?.axis}`
-    }
     if (!stack || !session || session.id !== event.pointerId) return
 
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -411,10 +403,6 @@ export default function PaperMediaStack({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onClick={(event) => {
-        if (import.meta.env.DEV) {
-          console.debug('[paper-media:click]', paper.id, motion.phase, suppressSyntheticClickRef.current)
-          event.currentTarget.dataset.debugEvents = `${event.currentTarget.dataset.debugEvents ?? ''}|click:${motion.phase}:${suppressSyntheticClickRef.current}`
-        }
         event.stopPropagation()
         if (suppressSyntheticClickRef.current) {
           suppressSyntheticClickRef.current = false
