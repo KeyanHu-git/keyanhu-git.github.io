@@ -1109,20 +1109,24 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
               colorMix = smoothstep(0.18, 0.90, pT) * 0.30
               drawSize *= 1 + motionPulse * 0.10 - pT * 0.22
             } else if (eyeEntryDesign === 'wind-dissolve') {
-              const erosion = smoothstep(0.04, 0.96, pT)
+              // Keep the authored 2.5 s wind clock and the fixed 1.5 s eye
+              // cue, but back-load material loss. The word now loosens first
+              // and only accelerates its optical erosion in the latter half.
+              const erosionProgress = smoothstep(0.08, 0.98, pT)
+              const erosion = Math.pow(erosionProgress, 1.35)
               const overlayInk = Math.max(0, 1 - stage.transition * 2)
               const particleSync = overlayInk * (0.88 + (1 - p.hueSeed) * 0.12)
               retainedLight = Math.max(
-                Math.pow(1 - erosion, 1.08),
+                Math.pow(1 - erosion, 0.82),
                 particleSync,
               )
               colorMix = smoothstep(0.05, 0.74, pT) * 0.10
               // Size and emitted light decay independently for every sample.
               // A small residual radius avoids a hard sprite pop at the end.
-              const erosionSize = 1 - erosion * 0.74
+              const erosionSize = 1 - erosion * 0.64
               const synchronizedSize = 0.34 + overlayInk * 0.30
               drawSize *= Math.max(erosionSize, synchronizedSize)
-              const materialDim = 1 - erosion * 0.52
+              const materialDim = 1 - erosion * 0.38
               r *= materialDim
               g *= materialDim
               b *= materialDim
