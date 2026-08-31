@@ -8,15 +8,20 @@ const TABLE_MASK = TABLE_SIZE - 1
 const DARK = 0
 const BRIGHT = 1
 
+// Tempo is authored independently from the distribution shape. Scaling every
+// dwell and travel duration by the same factor preserves the existing random
+// rhythm and safety bounds while making the complete light lifecycle faster.
+const LIFECYCLE_TIME_SCALE = 0.70
+
 // A particle rests at either endpoint for a bounded Poisson-distributed time.
-const DWELL_MIN_SECONDS = 0.45
-const DWELL_MAX_SECONDS = 4.80
-const DWELL_MEAN_SECONDS = 1.75
+const DWELL_MIN_SECONDS = 0.45 * LIFECYCLE_TIME_SCALE
+const DWELL_MAX_SECONDS = 4.80 * LIFECYCLE_TIME_SCALE
+const DWELL_MEAN_SECONDS = 1.75 * LIFECYCLE_TIME_SCALE
 
 // Full 0 -> 1 or 1 -> 0 travel remains slow enough to read as breathing, not
 // blinking. Duration, rather than target brightness, is random.
-const TRANSITION_MIN_SECONDS = 1.55
-const TRANSITION_MAX_SECONDS = 4.60
+const TRANSITION_MIN_SECONDS = 1.55 * LIFECYCLE_TIME_SCALE
+const TRANSITION_MAX_SECONDS = 4.60 * LIFECYCLE_TIME_SCALE
 
 const uniforms = new Float32Array(TABLE_SIZE)
 const poissonDwells = new Float32Array(TABLE_SIZE)
