@@ -72,7 +72,7 @@ export interface AmbientLightStats {
 }
 
 /**
- * Independent dark/bright renewal processes for the pure background tail.
+ * Independent dark/bright renewal processes for both atmospheric pools.
  *
  * All state is stored in parallel typed arrays. Ordinary frames only advance
  * one bounded linear ramp; finite-table randomness is consumed solely when a
@@ -95,7 +95,10 @@ export class PoissonAmbientLightField {
   private deltaSeconds = 0
 
   constructor(particles: readonly Particle[]) {
-    this.firstParticle = particles.findIndex((particle) => particle.src === 'noise')
+    // Pool allocation is contiguous: title first, then butterfly atmosphere,
+    // then pure noise. Starting at the first non-title sample captures the
+    // visible background field while excluding every glyph particle.
+    this.firstParticle = particles.findIndex((particle) => particle.src !== 'title')
     this.count = this.firstParticle < 0 ? 0 : particles.length - this.firstParticle
     this.light = new Float32Array(this.count)
     this.target = new Uint8Array(this.count)

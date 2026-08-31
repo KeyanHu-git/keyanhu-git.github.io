@@ -1304,12 +1304,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         alpha *= stage.ambientTrailVisibility
       }
 
-      // Light events belong only to the pure background-noise tail. Preserve
+      // Light events belong only to the butterfly/noise atmospheric pools.
+      // The title field and independent eye renderer never read this state.
+      // Preserve
       // the unmodulated alpha as the visibility basis: a particle may travel
       // continuously all the way to optical zero without tripping the legacy
       // 0.02 sprite-allocation threshold on its way down or back up.
       const visibilityAlpha = alpha
-      if (!debugFreeze && isNoise) alpha *= ambientLight.update(i)
+      if (!debugFreeze && (isButterfly || isNoise)) alpha *= ambientLight.update(i)
       const isVisible = visibilityAlpha >= 0.02
 
       data[o++] = renderX
