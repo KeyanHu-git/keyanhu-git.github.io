@@ -58,11 +58,8 @@ export interface RenderLoopGL {
   aPos: number
   aSize: number
   aColor: number
-  aLightSeed: number
   uViewport: WebGLUniformLocation | null
   uDprP: WebGLUniformLocation | null
-  uTime: WebGLUniformLocation | null
-  uAmbientLight: WebGLUniformLocation | null
   uEdgePower: WebGLUniformLocation | null
   aQuadFade: number
   uPrev: WebGLUniformLocation | null
@@ -126,7 +123,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let running = false
   const t0 = performance.now()
   const data = new Float32Array(particles.length * STRIDE)
-  const noiseStart = particles.findIndex((particle) => particle.src === 'noise')
   let bindCur = 0
   let lastCurrentField: TargetField | null = null
   let lastNextField: TargetField | null = null
@@ -426,7 +422,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         data[o++] = 0
         data[o++] = 0
         data[o++] = 0
-        data[o++] = p.hueSeed
         continue
       }
 
@@ -1310,7 +1305,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       data[o++] = g / 255
       data[o++] = b / 255
       data[o++] = alpha < 0.02 ? 0 : alpha
-      data[o++] = p.hueSeed
     }
 
     forceFullSimulation = false
@@ -1472,26 +1466,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     gl.vertexAttribPointer(glState.aSize, 1, gl.FLOAT, false, STRIDE * 4, 8)
     gl.enableVertexAttribArray(glState.aColor)
     gl.vertexAttribPointer(glState.aColor, 4, gl.FLOAT, false, STRIDE * 4, 12)
-    gl.enableVertexAttribArray(glState.aLightSeed)
-    gl.vertexAttribPointer(glState.aLightSeed, 1, gl.FLOAT, false, STRIDE * 4, 28)
     gl.uniform2f(glState.uViewport, viewport.W, viewport.H)
     gl.uniform1f(glState.uDprP, viewport.dpr)
-    gl.uniform1f(glState.uTime, t)
     // A tighter compact kernel prevents adjacent glyph particles from
     // blending into a soft strip after feedback accumulation.
     gl.uniform1f(glState.uEdgePower, compactViewport ? 2.55 : 1.7)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
-    // Structural material keeps its authored light exactly. Only the
-    // contiguous pure-noise tail receives the stochastic ambient envelope;
-    // both ranges still share one upload and one simulation state.
-    const structuralCount = noiseStart < 0 ? particles.length : noiseStart
-    gl.uniform1f(glState.uAmbientLight, 0)
-    gl.drawArrays(gl.POINTS, 0, structuralCount)
-    if (noiseStart >= 0) {
-      gl.uniform1f(glState.uAmbientLight, 1)
-      gl.drawArrays(gl.POINTS, noiseStart, particles.length - noiseStart)
-    }
+    gl.drawArrays(gl.POINTS, 0, particles.length)
 
     // ===== PRESENT FBO_A → SCREEN =====
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)

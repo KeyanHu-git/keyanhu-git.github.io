@@ -8,65 +8,15 @@ export const VS_PARTICLE = /* glsl */ `
 attribute vec2 a_pos;
 attribute float a_size;
 attribute vec4 a_color;
-attribute float a_light_seed;
 uniform vec2 u_viewport;
 uniform float u_dpr;
-uniform float u_time;
-uniform float u_ambient_light;
 varying vec4 v_color;
-
-float hash11(float p) {
-  return fract(sin(p * 127.1) * 43758.5453123);
-}
-
-float smoother01(float x) {
-  return x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
-}
-
-float temporalNoise(float seed, float x) {
-  float cell = floor(x);
-  float local = fract(x);
-  float a = hash11(seed + cell * 23.7);
-  float b = hash11(seed + (cell + 1.0) * 23.7);
-  return mix(a, b, smoother01(local));
-}
-
-float ambientLight(float seed, float time) {
-  // The carrier itself changes speed continuously, so a particle does not
-  // revisit its light targets at a fixed cadence. Every cell also receives
-  // an independent hold duration and next target. This is a stochastic event
-  // sequence, not a bank of phase-shifted oscillators.
-  float baseSpeed = mix(0.13, 0.31, hash11(seed * 41.7 + 3.1));
-  float paceSpeed = mix(0.024, 0.055, hash11(seed * 67.1 + 19.3));
-  float paceOffset = hash11(seed * 109.7 + 7.9) * 83.0;
-  float pace = temporalNoise(seed * 257.3 + 31.1, time * paceSpeed + paceOffset);
-  float phase = time * baseSpeed
-    + (pace - 0.5) * 0.62
-    + hash11(seed * 83.3 + 11.7) * 97.0;
-  float cell = floor(phase);
-  float local = fract(phase);
-  float hold = mix(0.10, 0.62, hash11(seed * 149.3 + cell * 37.1 + 2.7));
-  float transition = clamp((local - hold) / (1.0 - hold), 0.0, 1.0);
-  float eased = smoother01(transition);
-
-  float state0 = step(0.5, hash11(seed * 191.9 + cell * 17.3));
-  float state1 = step(0.5, hash11(seed * 191.9 + (cell + 1.0) * 17.3));
-  float detail0 = hash11(seed * 313.7 + cell * 29.9 + 5.2);
-  float detail1 = hash11(seed * 313.7 + (cell + 1.0) * 29.9 + 5.2);
-  float level0 = mix(mix(0.50, 0.72, detail0), mix(1.08, 1.34, detail0), state0);
-  float level1 = mix(mix(0.50, 0.72, detail1), mix(1.08, 1.34, detail1), state1);
-  return mix(level0, level1, eased);
-}
-
 void main() {
   vec2 clip = (a_pos / u_viewport) * 2.0 - 1.0;
   clip.y = -clip.y;
   gl_Position = vec4(clip, 0.0, 1.0);
   gl_PointSize = a_size * u_dpr;
-  float light = u_ambient_light > 0.5
-    ? ambientLight(a_light_seed, u_time)
-    : 1.0;
-  v_color = vec4(a_color.rgb, a_color.a * light);
+  v_color = a_color;
 }
 `
 
