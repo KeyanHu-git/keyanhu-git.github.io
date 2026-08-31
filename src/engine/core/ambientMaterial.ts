@@ -16,7 +16,9 @@ export const DEFAULT_AMBIENT_PARTICLE_MATERIAL: AmbientParticleMaterial = {
 export const FINE_AMBIENT_PARTICLE_MATERIAL: AmbientParticleMaterial = {
   sizeScale: 0.68,
   largeParticleRetention: 0.22,
-  trailVisibility: 0.90,
+  // A relative 10% lift over the previous 0.90 keeps the finer grains
+  // connected without restoring the old coarse light bands.
+  trailVisibility: 0.99,
 }
 
 export function clampAmbientParticleMaterial(

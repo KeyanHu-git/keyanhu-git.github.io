@@ -1311,7 +1311,14 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       // continuously all the way to optical zero without tripping the legacy
       // 0.02 sprite-allocation threshold on its way down or back up.
       const visibilityAlpha = alpha
-      if (!debugFreeze && (isButterfly || isNoise)) alpha *= ambientLight.update(i)
+      if (!debugFreeze && (isButterfly || isNoise)) {
+        const light = ambientLight.update(i)
+        // Trail energy follows the particle light, but with a restrained
+        // shoulder: dim particles leave a little more afterimage than a
+        // linear multiplier would allow. Endpoints remain exact (0 and 1).
+        const trailLight = Math.pow(light, 0.82)
+        alpha *= trailLight
+      }
       const isVisible = visibilityAlpha >= 0.02
 
       data[o++] = renderX
