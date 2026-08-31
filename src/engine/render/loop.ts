@@ -49,7 +49,6 @@ import {
   simulationWorkBudget,
 } from '../../performance/framePolicy'
 import { WebGlGpuTimer } from '../../performance/webglGpuTimer'
-import { AmbientLightField } from '../ambient/lightField'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -124,7 +123,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let running = false
   const t0 = performance.now()
   const data = new Float32Array(particles.length * STRIDE)
-  const ambientLight = new AmbientLightField(particles)
   let bindCur = 0
   let lastCurrentField: TargetField | null = null
   let lastNextField: TargetField | null = null
@@ -1300,15 +1298,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         alpha *= stage.ambientTrailVisibility
       }
 
-      if (!debugFreeze && isNoise) {
-        // Light and position share the same cohort and time step. A skipped
-        // particle therefore retains both together instead of changing alpha
-        // at an old coordinate and exposing the next position update as a
-        // horizontal or vertical jump.
-        const lightDeltaSeconds = simulationTimeScale * referenceFrameMs / 1000
-        alpha *= ambientLight.update(i, lightDeltaSeconds, t)
-      }
-
       data[o++] = renderX
       data[o++] = renderY
       data[o++] = alpha < 0.02 ? 0 : outSize * 5  // sprite radius
@@ -1519,15 +1508,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     }
 
     if (collectVisualTelemetry && telemetryCanvas && frameNow - timingReportedAt >= 220) {
-      const ambientLightStats = ambientLight.stats()
       telemetryCanvas.dataset.simulationMs = (simulationFinishedAt - cpuFrameStartedAt).toFixed(2)
       telemetryCanvas.dataset.gpuSubmitMs = (cpuFrameFinishedAt - simulationFinishedAt).toFixed(2)
       telemetryCanvas.dataset.frameCpuMs = (cpuFrameFinishedAt - cpuFrameStartedAt).toFixed(2)
       telemetryCanvas.dataset.simulationCohorts = String(simulationCohorts)
-      telemetryCanvas.dataset.ambientLightMean = ambientLightStats.mean.toFixed(3)
-      telemetryCanvas.dataset.ambientLightRisingShare = ambientLightStats.risingShare.toFixed(3)
-      telemetryCanvas.dataset.ambientLightRange =
-        `${ambientLightStats.min.toFixed(3)}–${ambientLightStats.max.toFixed(3)}`
       timingReportedAt = frameNow
     }
 
