@@ -1305,8 +1305,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       }
 
       // Light events belong only to the pure background-noise tail. Preserve
-      // the unmodulated alpha as the visibility basis so stochastic dimming
-      // can never cross the renderer's legacy 0.02 on/off threshold.
+      // the unmodulated alpha as the visibility basis: a particle may travel
+      // continuously all the way to optical zero without tripping the legacy
+      // 0.02 sprite-allocation threshold on its way down or back up.
       const visibilityAlpha = alpha
       if (!debugFreeze && isNoise) alpha *= ambientLight.update(i)
       const isVisible = visibilityAlpha >= 0.02
@@ -1538,7 +1539,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       telemetryCanvas.dataset.frameCpuMs = (cpuFrameFinishedAt - cpuFrameStartedAt).toFixed(2)
       telemetryCanvas.dataset.simulationCohorts = String(simulationCohorts)
       telemetryCanvas.dataset.ambientLightMean = ambientLightStats.mean.toFixed(3)
-      telemetryCanvas.dataset.ambientLightRisingShare = ambientLightStats.risingShare.toFixed(3)
+      telemetryCanvas.dataset.ambientLightBrightTargetShare =
+        ambientLightStats.brightTargetShare.toFixed(3)
+      telemetryCanvas.dataset.ambientLightMovingShare = ambientLightStats.movingShare.toFixed(3)
       telemetryCanvas.dataset.ambientLightRange =
         `${ambientLightStats.min.toFixed(3)}–${ambientLightStats.max.toFixed(3)}`
       timingReportedAt = frameNow
