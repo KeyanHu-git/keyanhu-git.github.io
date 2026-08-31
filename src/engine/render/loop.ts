@@ -49,6 +49,8 @@ import {
   simulationWorkBudget,
 } from '../../performance/framePolicy'
 import { WebGlGpuTimer } from '../../performance/webglGpuTimer'
+import { PoissonAmbientLightField } from '../ambient/poissonLightField'
+import { AMBIENT_TRAIL_LIGHT_GAMMA } from '../core/ambientMaterial'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -123,6 +125,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let running = false
   const t0 = performance.now()
   const data = new Float32Array(particles.length * STRIDE)
+  const ambientLight = new PoissonAmbientLightField(particles)
   let bindCur = 0
   let lastCurrentField: TargetField | null = null
   let lastNextField: TargetField | null = null
@@ -385,6 +388,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           Math.min(6, (frameNow - cohortLastUpdateAt[activeCohort]) / referenceFrameMs),
         )
     cohortLastUpdateAt[activeCohort] = frameNow
+    ambientLight.prepareStep(
+      simulationTimeScale * referenceFrameMs / 1000,
+      t,
+    )
     const observerInkDecay = Math.pow(0.982, simulationTimeScale)
     // Walk only the cohort that owns this presentation tick. The previous
     // implementation still visited all 35,424 objects and used modulo to
@@ -1298,13 +1305,23 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         alpha *= stage.ambientTrailVisibility
       }
 
+      // Keep sprite allocation independent from light so a dark particle can
+      // return without crossing the legacy visibility threshold.
+      const visibilityAlpha = alpha
+      if (!debugFreeze && (isButterfly || isNoise)) {
+        const light = ambientLight.update(i)
+        const trailLight = Math.pow(light, AMBIENT_TRAIL_LIGHT_GAMMA)
+        alpha *= trailLight
+      }
+      const isVisible = visibilityAlpha >= 0.02
+
       data[o++] = renderX
       data[o++] = renderY
-      data[o++] = alpha < 0.02 ? 0 : outSize * 5  // sprite radius
+      data[o++] = isVisible ? outSize * 5 : 0  // sprite radius
       data[o++] = r / 255
       data[o++] = g / 255
       data[o++] = b / 255
-      data[o++] = alpha < 0.02 ? 0 : alpha
+      data[o++] = isVisible ? alpha : 0
     }
 
     forceFullSimulation = false
@@ -1317,6 +1334,12 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     } else {
       simulationCohort = (simulationCohort + 1) % simulationCohorts
     }
+
+    // Adaptive scheduling must measure simulation only. Development telemetry
+    // is intentionally outside this boundary so the lab cannot alter the
+    // cohort policy of the animation it is observing.
+    const simulationFinishedAt = performance.now()
+    const measuredSimulationMs = simulationFinishedAt - cpuFrameStartedAt
 
     if (collectVisualTelemetry && telemetryCanvas) {
       let sampleIndex = 0
@@ -1363,13 +1386,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       telemetryPrimed = true
       telemetryLastAt = rafNow
     }
-    const simulationFinishedAt = performance.now()
-    const measuredSimulationMs = simulationFinishedAt - cpuFrameStartedAt
     const fullCostSample = measuredSimulationMs * activeCohorts
     estimatedFullSimulationMs = estimatedFullSimulationMs === 0
       ? fullCostSample
       : estimatedFullSimulationMs * 0.88 + fullCostSample * 0.12
-    if (frameNow - lastCohortAdjustmentAt >= 480) {
+    // Calibrate only while the page is settled. Changing the interleaving
+    // topology during a transition reassigns which particles are advanced on
+    // the next tick and can read as a single horizontal/vertical shimmer.
+    // A route therefore keeps the cohort policy it had at departure.
+    if (!inFlight && frameNow - lastCohortAdjustmentAt >= 480) {
       // Reserve part of the delivered RAF interval for React, the eye layer
       // and compositor submission. The controller can recover back toward
       // one cohort on lighter machines or lower-refresh displays.
@@ -1404,6 +1429,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         simulationCohorts = desiredCohorts
         simulationCohort %= simulationCohorts
         cohortLastUpdateAt.fill(frameNow)
+        // Re-seed the retained GPU buffer coherently after changing the idle
+        // topology; no particle inherits data from the old interleave map.
+        forceFullSimulation = true
         lastCohortChangeAt = frameNow
         if (collectVisualTelemetry && telemetryCanvas) {
           telemetryCanvas.dataset.cohortChanges = String(
@@ -1508,10 +1536,17 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     }
 
     if (collectVisualTelemetry && telemetryCanvas && frameNow - timingReportedAt >= 220) {
+      const ambientLightStats = ambientLight.stats()
       telemetryCanvas.dataset.simulationMs = (simulationFinishedAt - cpuFrameStartedAt).toFixed(2)
       telemetryCanvas.dataset.gpuSubmitMs = (cpuFrameFinishedAt - simulationFinishedAt).toFixed(2)
       telemetryCanvas.dataset.frameCpuMs = (cpuFrameFinishedAt - cpuFrameStartedAt).toFixed(2)
       telemetryCanvas.dataset.simulationCohorts = String(simulationCohorts)
+      telemetryCanvas.dataset.ambientLightMean = ambientLightStats.mean.toFixed(3)
+      telemetryCanvas.dataset.ambientLightBrightTargetShare =
+        ambientLightStats.brightTargetShare.toFixed(3)
+      telemetryCanvas.dataset.ambientLightMovingShare = ambientLightStats.movingShare.toFixed(3)
+      telemetryCanvas.dataset.ambientLightRange =
+        `${ambientLightStats.min.toFixed(3)}–${ambientLightStats.max.toFixed(3)}`
       timingReportedAt = frameNow
     }
 
