@@ -71,8 +71,9 @@ export const PAGES: PageDef[] = [
         venue: 'Preprint',
         role: 'first author',
         links: [
+          { label: 'arxiv', href: 'https://arxiv.org/abs/2608.28517' },
           { label: 'code', href: 'https://github.com/KeyanHu-git/LTP-BIT' },
-          { label: 'project', href: 'https://ltp-bit.phycheor.chatgpt.site' },
+          { label: 'project', href: 'https://keyanhu-git.github.io/LTP-BIT/' },
         ],
         image: PAPER_MEDIA_ASSETS.ltpbitMechanism.src,
         imageAlt: 'LTP-BIT prior-first learning mechanism contrasting coupled learning with decoupled target-prior pretraining and conditional adaptation.',
