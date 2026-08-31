@@ -19,16 +19,35 @@ float hash11(float p) {
   return fract(sin(p * 127.1) * 43758.5453123);
 }
 
+float smoother01(float x) {
+  return x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
+}
+
+float temporalNoise(float seed, float x) {
+  float cell = floor(x);
+  float local = fract(x);
+  float a = hash11(seed + cell * 23.7);
+  float b = hash11(seed + (cell + 1.0) * 23.7);
+  return mix(a, b, smoother01(local));
+}
+
 float ambientLight(float seed, float time) {
-  // Each particle advances through an independent sequence of random light
-  // targets. The cubic interpolation has zero velocity at every knot, so a
-  // new target never creates a flash. Per-particle speed and phase prevent
-  // the field from settling into a shared pulse or visible period.
-  float speed = mix(0.14, 0.34, hash11(seed * 41.7 + 3.1));
-  float phase = time * speed + hash11(seed * 83.3 + 11.7) * 97.0;
+  // The carrier itself changes speed continuously, so a particle does not
+  // revisit its light targets at a fixed cadence. Every cell also receives
+  // an independent hold duration and next target. This is a stochastic event
+  // sequence, not a bank of phase-shifted oscillators.
+  float baseSpeed = mix(0.13, 0.31, hash11(seed * 41.7 + 3.1));
+  float paceSpeed = mix(0.024, 0.055, hash11(seed * 67.1 + 19.3));
+  float paceOffset = hash11(seed * 109.7 + 7.9) * 83.0;
+  float pace = temporalNoise(seed * 257.3 + 31.1, time * paceSpeed + paceOffset);
+  float phase = time * baseSpeed
+    + (pace - 0.5) * 0.62
+    + hash11(seed * 83.3 + 11.7) * 97.0;
   float cell = floor(phase);
   float local = fract(phase);
-  float eased = local * local * (3.0 - 2.0 * local);
+  float hold = mix(0.10, 0.62, hash11(seed * 149.3 + cell * 37.1 + 2.7));
+  float transition = clamp((local - hold) / (1.0 - hold), 0.0, 1.0);
+  float eased = smoother01(transition);
 
   float state0 = step(0.5, hash11(seed * 191.9 + cell * 17.3));
   float state1 = step(0.5, hash11(seed * 191.9 + (cell + 1.0) * 17.3));
