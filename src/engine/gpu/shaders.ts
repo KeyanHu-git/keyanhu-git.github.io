@@ -8,15 +8,46 @@ export const VS_PARTICLE = /* glsl */ `
 attribute vec2 a_pos;
 attribute float a_size;
 attribute vec4 a_color;
+attribute float a_light_seed;
 uniform vec2 u_viewport;
 uniform float u_dpr;
+uniform float u_time;
+uniform float u_ambient_light;
 varying vec4 v_color;
+
+float hash11(float p) {
+  return fract(sin(p * 127.1) * 43758.5453123);
+}
+
+float ambientLight(float seed, float time) {
+  // Each particle advances through an independent sequence of random light
+  // targets. The cubic interpolation has zero velocity at every knot, so a
+  // new target never creates a flash. Per-particle speed and phase prevent
+  // the field from settling into a shared pulse or visible period.
+  float speed = mix(0.14, 0.34, hash11(seed * 41.7 + 3.1));
+  float phase = time * speed + hash11(seed * 83.3 + 11.7) * 97.0;
+  float cell = floor(phase);
+  float local = fract(phase);
+  float eased = local * local * (3.0 - 2.0 * local);
+
+  float state0 = step(0.5, hash11(seed * 191.9 + cell * 17.3));
+  float state1 = step(0.5, hash11(seed * 191.9 + (cell + 1.0) * 17.3));
+  float detail0 = hash11(seed * 313.7 + cell * 29.9 + 5.2);
+  float detail1 = hash11(seed * 313.7 + (cell + 1.0) * 29.9 + 5.2);
+  float level0 = mix(mix(0.50, 0.72, detail0), mix(1.08, 1.34, detail0), state0);
+  float level1 = mix(mix(0.50, 0.72, detail1), mix(1.08, 1.34, detail1), state1);
+  return mix(level0, level1, eased);
+}
+
 void main() {
   vec2 clip = (a_pos / u_viewport) * 2.0 - 1.0;
   clip.y = -clip.y;
   gl_Position = vec4(clip, 0.0, 1.0);
   gl_PointSize = a_size * u_dpr;
-  v_color = a_color;
+  float light = u_ambient_light > 0.5
+    ? ambientLight(a_light_seed, u_time)
+    : 1.0;
+  v_color = vec4(a_color.rgb, a_color.a * light);
 }
 `
 

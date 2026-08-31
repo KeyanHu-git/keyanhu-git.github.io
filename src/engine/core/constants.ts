@@ -6,7 +6,7 @@
 // Add new GLOBAL scalars here. Add pool-local scalars in the pool's own module.
 
 export const COUNT = 10400
-export const STRIDE = 7   // x, y, size, r, g, b, a — interleaved
+export const STRIDE = 8   // x, y, size, r, g, b, a, stable light seed — interleaved
 
 /**
  * Scale particle sprites continuously with the viewport's physical reading
