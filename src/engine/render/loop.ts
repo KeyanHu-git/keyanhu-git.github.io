@@ -1386,7 +1386,11 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     estimatedFullSimulationMs = estimatedFullSimulationMs === 0
       ? fullCostSample
       : estimatedFullSimulationMs * 0.88 + fullCostSample * 0.12
-    if (frameNow - lastCohortAdjustmentAt >= 480) {
+    // Calibrate only while the page is settled. Changing the interleaving
+    // topology during a transition reassigns which particles are advanced on
+    // the next tick and can read as a single horizontal/vertical shimmer.
+    // A route therefore keeps the cohort policy it had at departure.
+    if (!inFlight && frameNow - lastCohortAdjustmentAt >= 480) {
       // Reserve part of the delivered RAF interval for React, the eye layer
       // and compositor submission. The controller can recover back toward
       // one cohort on lighter machines or lower-refresh displays.
@@ -1421,6 +1425,9 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         simulationCohorts = desiredCohorts
         simulationCohort %= simulationCohorts
         cohortLastUpdateAt.fill(frameNow)
+        // Re-seed the retained GPU buffer coherently after changing the idle
+        // topology; no particle inherits data from the old interleave map.
+        forceFullSimulation = true
         lastCohortChangeAt = frameNow
         if (collectVisualTelemetry && telemetryCanvas) {
           telemetryCanvas.dataset.cohortChanges = String(
