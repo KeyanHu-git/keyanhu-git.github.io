@@ -7,6 +7,8 @@ export interface AmbientParticleMaterial {
   trailVisibility: number
 }
 
+export const AMBIENT_TRAIL_LIGHT_GAMMA = 0.70
+
 export const DEFAULT_AMBIENT_PARTICLE_MATERIAL: AmbientParticleMaterial = {
   sizeScale: 1,
   largeParticleRetention: 1,
@@ -16,8 +18,6 @@ export const DEFAULT_AMBIENT_PARTICLE_MATERIAL: AmbientParticleMaterial = {
 export const FINE_AMBIENT_PARTICLE_MATERIAL: AmbientParticleMaterial = {
   sizeScale: 0.68,
   largeParticleRetention: 0.22,
-  // A relative 10% lift over the previous 0.90 keeps the finer grains
-  // connected without restoring the old coarse light bands.
   trailVisibility: 0.99,
 }
 

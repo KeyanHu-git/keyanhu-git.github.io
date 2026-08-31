@@ -50,6 +50,7 @@ import {
 } from '../../performance/framePolicy'
 import { WebGlGpuTimer } from '../../performance/webglGpuTimer'
 import { PoissonAmbientLightField } from '../ambient/poissonLightField'
+import { AMBIENT_TRAIL_LIGHT_GAMMA } from '../core/ambientMaterial'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -1304,20 +1305,12 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         alpha *= stage.ambientTrailVisibility
       }
 
-      // Light events belong only to the butterfly/noise atmospheric pools.
-      // The title field and independent eye renderer never read this state.
-      // Preserve
-      // the unmodulated alpha as the visibility basis: a particle may travel
-      // continuously all the way to optical zero without tripping the legacy
-      // 0.02 sprite-allocation threshold on its way down or back up.
+      // Keep sprite allocation independent from light so a dark particle can
+      // return without crossing the legacy visibility threshold.
       const visibilityAlpha = alpha
       if (!debugFreeze && (isButterfly || isNoise)) {
         const light = ambientLight.update(i)
-        // Trail energy follows the particle light with a soft optical
-        // shoulder. The 0.70 gamma raises average trail energy by about 7%
-        // over the previous curve and retains more of the dim half, without
-        // introducing a floor: fully dark particles still reach exact zero.
-        const trailLight = Math.pow(light, 0.70)
+        const trailLight = Math.pow(light, AMBIENT_TRAIL_LIGHT_GAMMA)
         alpha *= trailLight
       }
       const isVisible = visibilityAlpha >= 0.02

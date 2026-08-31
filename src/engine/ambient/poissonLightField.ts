@@ -68,7 +68,7 @@ function hash32(value: number) {
   return next >>> 0
 }
 
-export interface AmbientLightStats {
+interface AmbientLightStats {
   mean: number
   brightTargetShare: number
   movingShare: number
@@ -85,8 +85,8 @@ export interface AmbientLightStats {
  * random call can synchronise the field.
  */
 export class PoissonAmbientLightField {
-  readonly firstParticle: number
-  readonly count: number
+  private readonly firstParticle: number
+  private readonly count: number
 
   private readonly light: Float32Array
   private readonly target: Uint8Array
