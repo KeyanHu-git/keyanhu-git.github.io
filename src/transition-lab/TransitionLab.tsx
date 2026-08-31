@@ -486,6 +486,10 @@ export default function TransitionLab() {
   const exactProgressSource = windDissolve || route === 'loop'
     ? pageController.getEyeFrameProgress
     : undefined
+  // Match production lifecycle: the latent eye is prepared, but it does not
+  // own an RAF while the 03 source page is idle. The reverse route begins on
+  // the living eye and ends paused on Home.
+  const eyeActive = playing || (entryRoute ? progress > 0 : progress < 1)
   const closingAmbientMaterial = useMemo(() => ({
     sizeScale: ambientSizeScale,
     largeParticleRetention: ambientLargeParticleRetention,
@@ -508,7 +512,7 @@ export default function TransitionLab() {
           <FinalEyeScene
             prepare
             visible
-            active
+            active={eyeActive}
             sessionId={historyResetToken}
             exitProgress={0}
             startSettled={!entryRoute}

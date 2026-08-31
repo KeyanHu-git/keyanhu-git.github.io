@@ -49,6 +49,7 @@ import {
   simulationWorkBudget,
 } from '../../performance/framePolicy'
 import { WebGlGpuTimer } from '../../performance/webglGpuTimer'
+import { PoissonAmbientLightField } from '../ambient/poissonLightField'
 
 export interface RenderLoopGL {
   gl: WebGLRenderingContext
@@ -123,6 +124,7 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
   let running = false
   const t0 = performance.now()
   const data = new Float32Array(particles.length * STRIDE)
+  const ambientLight = new PoissonAmbientLightField(particles)
   let bindCur = 0
   let lastCurrentField: TargetField | null = null
   let lastNextField: TargetField | null = null
@@ -385,6 +387,10 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
           Math.min(6, (frameNow - cohortLastUpdateAt[activeCohort]) / referenceFrameMs),
         )
     cohortLastUpdateAt[activeCohort] = frameNow
+    ambientLight.prepareStep(
+      simulationTimeScale * referenceFrameMs / 1000,
+      t,
+    )
     const observerInkDecay = Math.pow(0.982, simulationTimeScale)
     // Walk only the cohort that owns this presentation tick. The previous
     // implementation still visited all 35,424 objects and used modulo to
@@ -1298,13 +1304,20 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
         alpha *= stage.ambientTrailVisibility
       }
 
+      // Light events belong only to the pure background-noise tail. Preserve
+      // the unmodulated alpha as the visibility basis so stochastic dimming
+      // can never cross the renderer's legacy 0.02 on/off threshold.
+      const visibilityAlpha = alpha
+      if (!debugFreeze && isNoise) alpha *= ambientLight.update(i)
+      const isVisible = visibilityAlpha >= 0.02
+
       data[o++] = renderX
       data[o++] = renderY
-      data[o++] = alpha < 0.02 ? 0 : outSize * 5  // sprite radius
+      data[o++] = isVisible ? outSize * 5 : 0  // sprite radius
       data[o++] = r / 255
       data[o++] = g / 255
       data[o++] = b / 255
-      data[o++] = alpha < 0.02 ? 0 : alpha
+      data[o++] = isVisible ? alpha : 0
     }
 
     forceFullSimulation = false
@@ -1317,6 +1330,12 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     } else {
       simulationCohort = (simulationCohort + 1) % simulationCohorts
     }
+
+    // Adaptive scheduling must measure simulation only. Development telemetry
+    // is intentionally outside this boundary so the lab cannot alter the
+    // cohort policy of the animation it is observing.
+    const simulationFinishedAt = performance.now()
+    const measuredSimulationMs = simulationFinishedAt - cpuFrameStartedAt
 
     if (collectVisualTelemetry && telemetryCanvas) {
       let sampleIndex = 0
@@ -1363,8 +1382,6 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
       telemetryPrimed = true
       telemetryLastAt = rafNow
     }
-    const simulationFinishedAt = performance.now()
-    const measuredSimulationMs = simulationFinishedAt - cpuFrameStartedAt
     const fullCostSample = measuredSimulationMs * activeCohorts
     estimatedFullSimulationMs = estimatedFullSimulationMs === 0
       ? fullCostSample
@@ -1508,10 +1525,15 @@ export function createRenderLoop(deps: RenderLoopDeps): RenderLoopHandle {
     }
 
     if (collectVisualTelemetry && telemetryCanvas && frameNow - timingReportedAt >= 220) {
+      const ambientLightStats = ambientLight.stats()
       telemetryCanvas.dataset.simulationMs = (simulationFinishedAt - cpuFrameStartedAt).toFixed(2)
       telemetryCanvas.dataset.gpuSubmitMs = (cpuFrameFinishedAt - simulationFinishedAt).toFixed(2)
       telemetryCanvas.dataset.frameCpuMs = (cpuFrameFinishedAt - cpuFrameStartedAt).toFixed(2)
       telemetryCanvas.dataset.simulationCohorts = String(simulationCohorts)
+      telemetryCanvas.dataset.ambientLightMean = ambientLightStats.mean.toFixed(3)
+      telemetryCanvas.dataset.ambientLightRisingShare = ambientLightStats.risingShare.toFixed(3)
+      telemetryCanvas.dataset.ambientLightRange =
+        `${ambientLightStats.min.toFixed(3)}–${ambientLightStats.max.toFixed(3)}`
       timingReportedAt = frameNow
     }
 
