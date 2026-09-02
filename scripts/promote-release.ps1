@@ -47,6 +47,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Experiment sync failed.' }
 
 Invoke-Checked -Command 'git' -Arguments @('fetch', 'origin') -WorkingDirectory $ReleasePath
 Invoke-Checked -Command 'git' -Arguments @('merge', '--no-edit', 'experiment') -WorkingDirectory $ReleasePath
+Invoke-Checked -Command 'npm.cmd' -Arguments @('ci') -WorkingDirectory $ReleasePath
 Invoke-Checked -Command 'npm.cmd' -Arguments @('run', 'build') -WorkingDirectory $ReleasePath
 Invoke-Checked -Command 'git' -Arguments @('push', 'origin', 'main') -WorkingDirectory $ReleasePath
 
