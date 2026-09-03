@@ -6,6 +6,7 @@
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#020207" />
     <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://raw.githubusercontent.com https://arxiv.org; connect-src 'self'; worker-src 'self' blob:; media-src 'none'; frame-src 'none'; form-action 'none'; manifest-src 'none'; upgrade-insecure-requests"
@@ -13,8 +14,90 @@
     <link rel="icon" type="image/png" sizes="512x512" href="/src/assets/butterfly-favicon.png?v=20260806-2" />
     <link rel="shortcut icon" type="image/png" href="/src/assets/butterfly-favicon.png?v=20260806-2" />
     <link rel="apple-touch-icon" sizes="512x512" href="/src/assets/butterfly-favicon.png?v=20260806-2" />
-    <title>Keyan Hu — Notes on conditional diffusion and the work of boundaries</title>
-    <meta name="description" content="Graduate student at Central South University. Conditional diffusion; cross-modal generative models; the geometry of decision boundaries." />
+    <title>Keyan Hu (胡柯彦) — AI Infrastructure &amp; Generative Systems</title>
+    <meta
+      name="description"
+      content="Keyan Hu (胡柯彦) works on AI infrastructure, generative models, and multimodal learning. Graduate student at Central South University."
+    />
+    <meta name="author" content="Keyan Hu" />
+    <meta name="google-site-verification" content="Q0G4Cc18DqUXBNstGwNXm5p5h9InsCd3XIoUghKsAvE" />
+    <link rel="canonical" href="https://keyanhu-git.github.io/" />
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+    <meta property="og:type" content="profile" />
+    <meta property="og:url" content="https://keyanhu-git.github.io/" />
+    <meta property="og:site_name" content="Keyan Hu" />
+    <meta property="og:title" content="Keyan Hu (胡柯彦) — AI Infrastructure &amp; Generative Systems" />
+    <meta
+      property="og:description"
+      content="AI infrastructure, generative models, and multimodal learning."
+    />
+    <meta property="og:image" content="/src/assets/butterfly-favicon.png?v=20260806-2" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="Keyan Hu butterfly mark" />
+    <meta property="profile:first_name" content="Keyan" />
+    <meta property="profile:last_name" content="Hu" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Keyan Hu (胡柯彦) — AI Infrastructure &amp; Generative Systems" />
+    <meta
+      name="twitter:description"
+      content="AI infrastructure, generative models, and multimodal learning."
+    />
+    <meta name="twitter:image" content="/src/assets/butterfly-favicon.png?v=20260806-2" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://keyanhu-git.github.io/#website",
+            "url": "https://keyanhu-git.github.io/",
+            "name": "Keyan Hu",
+            "alternateName": ["胡柯彦", "Hu Keyan", "hukeyan", "KeyanHu"],
+            "inLanguage": "en"
+          },
+          {
+            "@type": "ProfilePage",
+            "@id": "https://keyanhu-git.github.io/#profile",
+            "url": "https://keyanhu-git.github.io/",
+            "name": "Keyan Hu (胡柯彦) — AI Infrastructure & Generative Systems",
+            "isPartOf": { "@id": "https://keyanhu-git.github.io/#website" },
+            "mainEntity": { "@id": "https://keyanhu-git.github.io/#keyan-hu" }
+          },
+          {
+            "@type": "Person",
+            "@id": "https://keyanhu-git.github.io/#keyan-hu",
+            "name": "Keyan Hu",
+            "givenName": "Keyan",
+            "familyName": "Hu",
+            "alternateName": ["胡柯彦", "Hu Keyan", "hukeyan", "KeyanHu"],
+            "url": "https://keyanhu-git.github.io/",
+            "description": "Graduate student working on AI infrastructure, generative models, and multimodal learning.",
+            "affiliation": {
+              "@type": "CollegeOrUniversity",
+              "name": "Central South University",
+              "url": "https://www.csu.edu.cn/"
+            },
+            "alumniOf": {
+              "@type": "CollegeOrUniversity",
+              "name": "Hohai University",
+              "url": "https://www.hhu.edu.cn/"
+            },
+            "knowsAbout": ["AI infrastructure", "generative models", "multimodal learning", "diffusion models"],
+            "sameAs": [
+              "https://orcid.org/0000-0003-0168-5606",
+              "https://github.com/KeyanHu-git",
+              "https://dblp.org/pid/394/9678",
+              "https://dxy.hhu.edu.cn/2023/1025/c6427a266604/pagem.htm"
+            ],
+            "subjectOf": [
+              "https://keyanhu-git.github.io/LTP-BIT/",
+              "https://arxiv.org/abs/2608.28517"
+            ]
+          }
+        ]
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -24,6 +107,19 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main>
+        <h1>Keyan Hu (胡柯彦)</h1>
+        <p>AI infrastructure, generative models, and multimodal learning.</p>
+        <p>Graduate student at Central South University.</p>
+        <nav aria-label="Profile links">
+          <a href="https://orcid.org/0000-0003-0168-5606">ORCID</a>
+          <a href="https://github.com/KeyanHu-git">GitHub</a>
+          <a href="https://dblp.org/pid/394/9678">DBLP</a>
+          <a href="https://keyanhu-git.github.io/LTP-BIT/">LTP-BIT</a>
+        </nav>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

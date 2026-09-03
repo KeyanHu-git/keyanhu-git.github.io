@@ -4,6 +4,8 @@ import { resolve, relative, sep } from 'node:path'
 const artifactRoot = resolve(process.cwd(), 'dist')
 const allowedPaths = [
   /^index\.html$/,
+  /^robots\.txt$/,
+  /^sitemap\.xml$/,
   /^assets\/[A-Za-z0-9_.-]+\.(?:css|js|png|webp)$/,
 ]
 const textExtensions = /\.(?:css|html|js)$/i
@@ -57,8 +59,28 @@ for (const [index, publicPath] of publicPaths.entries()) {
 if (!publicPaths.includes('index.html')) {
   violations.push('missing public entry: index.html')
 }
+if (!publicPaths.includes('robots.txt')) {
+  violations.push('missing crawler policy: robots.txt')
+}
+if (!publicPaths.includes('sitemap.xml')) {
+  violations.push('missing crawler index: sitemap.xml')
+}
 if (!publicPaths.some((publicPath) => /^assets\/.+\.js$/.test(publicPath))) {
   violations.push('missing public JavaScript bundle')
+}
+
+const indexHtml = await readFile(resolve(artifactRoot, 'index.html'), 'utf8')
+const requiredIndexSignals = [
+  'Keyan Hu (胡柯彦)',
+  'https://keyanhu-git.github.io/',
+  'application/ld+json',
+  'ProfilePage',
+  '0000-0003-0168-5606',
+]
+for (const signal of requiredIndexSignals) {
+  if (!indexHtml.includes(signal)) {
+    violations.push(`missing search identity signal: ${signal}`)
+  }
 }
 
 if (violations.length > 0) {

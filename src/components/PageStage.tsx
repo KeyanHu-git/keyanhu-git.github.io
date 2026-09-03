@@ -36,7 +36,7 @@ export default function PageStage() {
   return (
     <div className={styles.stage}>
       <h1 className={styles.srOnly}>
-        Keyan Hu — {from.subtitle.replace(/<[^>]+>/g, ' ')}
+        Keyan Hu (胡柯彦) — {from.subtitle.replace(/<[^>]+>/g, ' ')}
       </h1>
       <Layer def={from} opacity={initial.outOpacity} stateKey="from" layerRef={fromLayerRef} />
       {inFlight && to && (
