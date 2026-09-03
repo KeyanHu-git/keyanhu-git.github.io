@@ -76,7 +76,7 @@ export const PAGES: PageDef[] = [
           { label: 'project', href: 'https://keyanhu-git.github.io/LTP-BIT/' },
         ],
         image: PAPER_MEDIA_ASSETS.ltpbitMechanism.src,
-        imageAlt: 'LTP-BIT prior-first learning mechanism contrasting coupled learning with decoupled target-prior pretraining and conditional adaptation.',
+        imageAlt: 'LTP-BIT overview comparing coupled learning with target-prior pretraining and conditional fine-tuning.',
         imagePosition: 'center center',
       },
       {

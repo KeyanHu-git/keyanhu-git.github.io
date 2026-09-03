@@ -53,7 +53,7 @@ export const RESEARCH_LAB_MEDIA: Record<string, ResearchLabMediaFrame[]> = {
   ltpbit: [
     {
       ...PAPER_MEDIA_ASSETS.ltpbitMechanism,
-      alt: 'LTP-BIT prior-first learning mechanism contrasting coupled learning with decoupled target-prior pretraining and conditional adaptation.',
+      alt: 'LTP-BIT overview comparing coupled learning with target-prior pretraining and conditional fine-tuning.',
       label: 'Prior-first learning mechanism',
       fit: 'contain',
       position: 'center center',
