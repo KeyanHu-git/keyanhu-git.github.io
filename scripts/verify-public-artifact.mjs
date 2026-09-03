@@ -83,6 +83,18 @@ for (const signal of requiredIndexSignals) {
   }
 }
 
+const robotsTxt = await readFile(resolve(artifactRoot, 'robots.txt'), 'utf8')
+if (!robotsTxt.includes('Sitemap: https://keyanhu-git.github.io/sitemap.xml')) {
+  violations.push('robots.txt does not advertise the canonical sitemap')
+}
+
+const sitemapXml = await readFile(resolve(artifactRoot, 'sitemap.xml'), 'utf8')
+for (const url of ['https://keyanhu-git.github.io/', 'https://keyanhu-git.github.io/LTP-BIT/']) {
+  if (!sitemapXml.includes(`<loc>${url}</loc>`)) {
+    violations.push(`sitemap is missing canonical URL: ${url}`)
+  }
+}
+
 if (violations.length > 0) {
   console.error('Public artifact verification failed:')
   for (const violation of violations) console.error(`- ${violation}`)
